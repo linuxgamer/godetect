@@ -28,5 +28,8 @@ object PlayerBridge {
 
     /** Free-camera stick axes in -1..1: forward, side, up, plus a speed multiplier. */
     external fun nativeSetFly(forward: Float, side: Float, up: Float, speed: Float)
+
+    /** Glow outlines: "off", "everyone", "enemies" or "teammates". */
+    external fun nativeSetGlow(mode: String)
     external fun nativeDestroy()
 }

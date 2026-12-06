@@ -343,7 +343,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..17db29f 100644
+index 9e5d0bc..86754c9 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -405,7 +405,7 @@ index 9e5d0bc..17db29f 100644
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
              sound_was_on: false,
-@@ -5128,6 +5150,239 @@ impl Session {
+@@ -5128,6 +5150,249 @@ impl Session {
              );
          }
      }
@@ -486,6 +486,16 @@ index 9e5d0bc..17db29f 100644
 +        if self.third_person {
 +            self.chase_distance = (self.chase_distance * factor).clamp(CHASE_NEAREST, CHASE_FURTHEST);
 +        }
++    }
++
++    /// Through-wall outline mode: "off", "everyone", "enemies" or "teammates".
++    pub fn mobile_set_glow(&mut self, mode: &str) {
++        self.glow = match mode {
++            "off" => GlowMode::Off,
++            "enemies" => GlowMode::Enemies,
++            "teammates" => GlowMode::Teammates,
++            _ => GlowMode::Everyone,
++        };
 +    }
 +
 +    /// Moves the free camera along its own axes. `forward`/`side`/`up` are
@@ -645,7 +655,7 @@ index 9e5d0bc..17db29f 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5480,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5490,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }

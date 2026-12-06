@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -63,7 +62,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var speedButton: MaterialButton
     private lateinit var hud: TextView
     private lateinit var statsButton: ImageButton
-    private lateinit var crosshair: View
+    private lateinit var visualsButton: ImageButton
+    private lateinit var tf2Hud: TextView
+    private lateinit var crosshair: CrosshairView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
     private lateinit var banner: TextView
@@ -107,6 +108,7 @@ class PlayerActivity : AppCompatActivity() {
     private var lastFpsFrames = 0L
     private var fps = 0
     private var currentTick = 0
+    private var eyeSlot = -1
 
     private var flyForward = 0f
     private var flySide = 0f
@@ -153,6 +155,8 @@ class PlayerActivity : AppCompatActivity() {
         speedButton = findViewById(R.id.playerSpeed)
         hud = findViewById(R.id.playerHud)
         statsButton = findViewById(R.id.playerStats)
+        visualsButton = findViewById(R.id.playerVisuals)
+        tf2Hud = findViewById(R.id.playerTf2Hud)
         crosshair = findViewById(R.id.playerCrosshair)
         title = findViewById(R.id.playerTitle)
         subtitle = findViewById(R.id.playerSubtitle)
@@ -194,6 +198,8 @@ class PlayerActivity : AppCompatActivity() {
             updateHud()
         }
         statsButton.alpha = if (SettingsStore.playerHud(this)) 1f else 0.45f
+        visualsButton.setOnClickListener { showVisualsSheet() }
+        applyVisualSettings()
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
@@ -225,8 +231,12 @@ class PlayerActivity : AppCompatActivity() {
                 leftMargin = dp(18) + left
             }
             (hud.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
-                topMargin = bars.top + dp(60)
-                rightMargin = right + dp(4)
+                bottomMargin = dp(150) + bottom
+                rightMargin = right
+            }
+            (tf2Hud.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                bottomMargin = dp(150) + bottom
+                leftMargin = left
             }
             view.requestLayout()
             insets
@@ -316,6 +326,7 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 PlayerBridge.nativeOpen(demo, tf2Dir, markersJson, startTick, startSteamId)
+                PlayerBridge.nativeSetGlow(glowModeName(SettingsStore.glow(this@PlayerActivity)))
             }
 
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -413,14 +424,173 @@ class PlayerActivity : AppCompatActivity() {
     /** FPS, tick and playback time; kept on screen while the chrome is hidden. */
     private fun updateHud() {
         if (hud.visibility != View.VISIBLE) return
-        val elapsed = (currentTick - firstTick).coerceAtLeast(0).toDouble()
-        val total = (lastTick - firstTick).coerceAtLeast(1).toDouble()
-        hud.text = buildString {
-            append(fps)
-            append(" FPS\n")
-            append(getString(R.string.player_ticks, currentTick, lastTick))
-            append('\n')
-            append(getString(R.string.player_time, format(elapsed), format(total)))
+        val elapsed = (currentTick - firstTick).coerceAtLeast(0)
+        val total = (lastTick - firstTick).coerceAtLeast(1)
+        hud.text = "$fps FPS  ·  $currentTick/$lastTick  ·  ${format(elapsed.toDouble())} / ${format(total.toDouble())}"
+    }
+
+    /** Spectated player's name, class and health, TF2-style. */
+    private fun updateTf2Hud() {
+        val visible = SettingsStore.tf2Hud(this) && ready && cameraMode != "free"
+        val eyeSlot = eyeSlot
+        val player = if (visible && eyeSlot >= 0) currentPlayers.firstOrNull { it.slot == eyeSlot } else null
+        if (player == null) {
+            tf2Hud.visibility = View.GONE
+            return
+        }
+        val health = if (player.alive) getString(R.string.player_hp, player.health)
+        else getString(R.string.player_dead)
+        tf2Hud.text = "${player.name.ifBlank { "#${player.slot}" }}  ·  ${className(player.classId)}  ·  $health"
+        tf2Hud.visibility = View.VISIBLE
+    }
+
+    private fun updateCrosshair() {
+        crosshair.configure(SettingsStore.crosshairStyle(this), SettingsStore.crosshairSize(this))
+        crosshair.visibility =
+            if (ready && cameraMode != "free" && SettingsStore.crosshair(this)) View.VISIBLE else View.GONE
+    }
+
+    private fun applyVisualSettings() {
+        hud.visibility = if (SettingsStore.playerHud(this)) View.VISIBLE else View.GONE
+        statsButton.alpha = if (SettingsStore.playerHud(this)) 1f else 0.45f
+        updateCrosshair()
+        updateTf2Hud()
+        updateHud()
+    }
+
+    private fun glowModeName(mode: Int): String = when (mode) {
+        0 -> "off"
+        2 -> "enemies"
+        3 -> "teammates"
+        else -> "everyone"
+    }
+
+    private fun glowLabel(mode: Int): String = getString(
+        when (mode) {
+            0 -> R.string.glow_off
+            2 -> R.string.glow_enemies
+            3 -> R.string.glow_teammates
+            else -> R.string.glow_everyone
+        }
+    )
+
+    private fun crosshairStyleLabel(style: Int): String = getString(
+        when (style) {
+            1 -> R.string.crosshair_dot
+            2 -> R.string.crosshair_circle
+            else -> R.string.crosshair_cross
+        }
+    )
+
+    private fun crosshairSizeLabel(size: Int): String = getString(
+        when (size) {
+            0 -> R.string.size_small
+            2 -> R.string.size_large
+            else -> R.string.size_medium
+        }
+    )
+
+    private fun addSwitchRow(
+        content: LinearLayout,
+        title: String,
+        detail: String?,
+        checked: Boolean,
+        onChange: (Boolean) -> Unit,
+    ) {
+        val row = layoutInflater.inflate(R.layout.sheet_row, content, false)
+        row.findViewById<TextView>(R.id.rowTitle).text = title
+        val detailView = row.findViewById<TextView>(R.id.rowDetail)
+        if (detail.isNullOrEmpty()) {
+            detailView.visibility = View.GONE
+        } else {
+            detailView.text = detail
+            detailView.visibility = View.VISIBLE
+        }
+        val toggle = row.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.rowSwitch)
+        toggle.visibility = View.VISIBLE
+        toggle.isChecked = checked
+        toggle.setOnCheckedChangeListener { _, value -> onChange(value) }
+        row.isClickable = true
+        row.setOnClickListener { toggle.isChecked = !toggle.isChecked }
+        content.addView(row)
+    }
+
+    private fun addCycleRow(
+        content: LinearLayout,
+        title: String,
+        detail: () -> String,
+        onCycle: () -> Unit,
+    ) {
+        val row = layoutInflater.inflate(R.layout.sheet_row, content, false)
+        row.findViewById<TextView>(R.id.rowTitle).text = title
+        val detailView = row.findViewById<TextView>(R.id.rowDetail)
+        detailView.visibility = View.VISIBLE
+        val render = { detailView.text = detail() }
+        render()
+        row.isClickable = true
+        row.setOnClickListener {
+            onCycle()
+            render()
+        }
+        content.addView(row)
+    }
+
+    private fun showVisualsSheet() {
+        showSheet(R.string.visuals) { content, _ ->
+            addSwitchRow(
+                content,
+                getString(R.string.visual_crosshair),
+                null,
+                SettingsStore.crosshair(this),
+            ) { enabled ->
+                SettingsStore.setCrosshair(this, enabled)
+                updateCrosshair()
+            }
+            addCycleRow(
+                content,
+                getString(R.string.visual_crosshair_style),
+                { crosshairStyleLabel(SettingsStore.crosshairStyle(this)) },
+            ) {
+                SettingsStore.setCrosshairStyle(this, (SettingsStore.crosshairStyle(this) + 1) % 3)
+                updateCrosshair()
+            }
+            addCycleRow(
+                content,
+                getString(R.string.visual_crosshair_size),
+                { crosshairSizeLabel(SettingsStore.crosshairSize(this)) },
+            ) {
+                SettingsStore.setCrosshairSize(this, (SettingsStore.crosshairSize(this) + 1) % 3)
+                updateCrosshair()
+            }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_stats),
+                null,
+                SettingsStore.playerHud(this),
+            ) { enabled ->
+                SettingsStore.setPlayerHud(this, enabled)
+                statsButton.alpha = if (enabled) 1f else 0.45f
+                hud.visibility = if (enabled) View.VISIBLE else View.GONE
+                updateHud()
+            }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_tf2hud),
+                null,
+                SettingsStore.tf2Hud(this),
+            ) { enabled ->
+                SettingsStore.setTf2Hud(this, enabled)
+                updateTf2Hud()
+            }
+            addCycleRow(
+                content,
+                getString(R.string.visual_glow),
+                { glowLabel(SettingsStore.glow(this)) },
+            ) {
+                val next = (SettingsStore.glow(this) + 1) % 4
+                SettingsStore.setGlow(this, next)
+                surface.queueEvent { PlayerBridge.nativeSetGlow(glowModeName(next)) }
+            }
         }
     }
 
@@ -554,6 +724,8 @@ class PlayerActivity : AppCompatActivity() {
                     setChromeVisible(true)
                 }
                 crosshair.visibility = if (cameraMode == "free") View.GONE else View.VISIBLE
+                updateCrosshair()
+                updateTf2Hud()
                 applyState(state)
                 if (!markersLoaded) {
                     markersLoaded = true
@@ -616,10 +788,12 @@ class PlayerActivity : AppCompatActivity() {
                 )
             }
         }
-        val eyeSlot = state.optInt("eye_slot", -1)
-        if (eyeSlot >= 0) {
-            currentPlayers.firstOrNull { it.slot == eyeSlot }?.let { selectedSteamId = it.steamId }
+        val eye = state.optInt("eye_slot", -1)
+        eyeSlot = eye
+        if (eye >= 0) {
+            currentPlayers.firstOrNull { it.slot == eye }?.let { selectedSteamId = it.steamId }
         }
+        updateTf2Hud()
 
         val renderError = state.optString("render_error")
         if (renderError.isNotBlank() && renderError != "null") {
@@ -785,7 +959,8 @@ class PlayerActivity : AppCompatActivity() {
         val free = mode == "free"
         joystick.visibility = if (free) View.VISIBLE else View.GONE
         flyButtons.visibility = if (free) View.VISIBLE else View.GONE
-        crosshair.visibility = if (free || !ready) View.GONE else View.VISIBLE
+        updateCrosshair()
+        updateTf2Hud()
         if (!free) {
             flyForward = 0f
             flySide = 0f

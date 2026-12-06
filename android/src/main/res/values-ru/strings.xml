@@ -111,6 +111,24 @@
     <string name="team_blue">BLU</string>
     <string name="team_spectator">Наблюдатель</string>
 
+    <string name="visuals">Вид</string>
+    <string name="visual_crosshair">Прицел</string>
+    <string name="visual_crosshair_style">Стиль прицела</string>
+    <string name="visual_crosshair_size">Размер прицела</string>
+    <string name="visual_stats">FPS, тик и время</string>
+    <string name="visual_tf2hud">HUD наблюдаемого игрока</string>
+    <string name="visual_glow">Подсветка игроков</string>
+    <string name="crosshair_cross">Крест</string>
+    <string name="crosshair_dot">Точка</string>
+    <string name="crosshair_circle">Круг</string>
+    <string name="size_small">Малый</string>
+    <string name="size_medium">Средний</string>
+    <string name="size_large">Большой</string>
+    <string name="glow_off">Выкл</string>
+    <string name="glow_everyone">Все</string>
+    <string name="glow_enemies">Враги</string>
+    <string name="glow_teammates">Свои</string>
+
     <string name="amoled">AMOLED-чёрный</string>
     <string name="amoled_hint">Чистый чёрный фон и панели. Работает только в тёмной теме.</string>
 

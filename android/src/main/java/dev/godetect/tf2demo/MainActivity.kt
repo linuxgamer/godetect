@@ -398,9 +398,8 @@ class MainActivity : AppCompatActivity() {
             infoMap.text = getString(R.string.map_line, mapName)
             infoMap.tag = mapName
             infoMap.visibility = View.VISIBLE
-            infoMap.setOnClickListener {
-                DetectionAdapter.copyToClipboard(this, mapName)
-            }
+            // Same gesture as the other card values: hold to copy, plain taps
+            // do nothing.
             infoMap.setOnLongClickListener {
                 DetectionAdapter.copyToClipboard(this, mapName)
                 true

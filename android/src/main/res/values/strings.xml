@@ -111,6 +111,24 @@
     <string name="team_blue">BLU</string>
     <string name="team_spectator">Spectator</string>
 
+    <string name="visuals">Visuals</string>
+    <string name="visual_crosshair">Crosshair</string>
+    <string name="visual_crosshair_style">Crosshair style</string>
+    <string name="visual_crosshair_size">Crosshair size</string>
+    <string name="visual_stats">FPS, tick and time</string>
+    <string name="visual_tf2hud">Spectated player HUD</string>
+    <string name="visual_glow">Glow outlines</string>
+    <string name="crosshair_cross">Cross</string>
+    <string name="crosshair_dot">Dot</string>
+    <string name="crosshair_circle">Circle</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="glow_off">Off</string>
+    <string name="glow_everyone">Everyone</string>
+    <string name="glow_enemies">Enemies</string>
+    <string name="glow_teammates">Teammates</string>
+
     <string name="amoled">AMOLED black</string>
     <string name="amoled_hint">Pure black background and panels. Only applies while the dark theme is active.</string>
 

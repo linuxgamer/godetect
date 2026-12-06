@@ -50,6 +50,34 @@ object SettingsStore {
             .edit().putBoolean(KEY_PLAYER_HUD, enabled).apply()
     }
 
+    // ---- 3D player visuals ------------------------------------------------
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Crosshair on/off (style 0 = cross, 1 = dot, 2 = circle; size 0..2). */
+    fun crosshair(context: Context): Boolean = prefs(context).getBoolean("crosshair", true)
+    fun setCrosshair(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("crosshair", enabled).apply()
+
+    fun crosshairStyle(context: Context): Int = prefs(context).getInt("crosshair_style", 0)
+    fun setCrosshairStyle(context: Context, style: Int) =
+        prefs(context).edit().putInt("crosshair_style", style).apply()
+
+    fun crosshairSize(context: Context): Int = prefs(context).getInt("crosshair_size", 1)
+    fun setCrosshairSize(context: Context, size: Int) =
+        prefs(context).edit().putInt("crosshair_size", size).apply()
+
+    /** Spectated player name/class/health chip. */
+    fun tf2Hud(context: Context): Boolean = prefs(context).getBoolean("tf2_hud", true)
+    fun setTf2Hud(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("tf2_hud", enabled).apply()
+
+    /** Glow outlines: 0 Off, 1 Everyone, 2 Enemies, 3 Teammates. */
+    fun glow(context: Context): Int = prefs(context).getInt("glow", 1)
+    fun setGlow(context: Context, mode: Int) =
+        prefs(context).edit().putInt("glow", mode).apply()
+
     /** Auto means ~1/4 of total RAM, clamped to the largest option (2 GB). */
     fun autoMaxDemoBytes(context: Context): Long {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE)

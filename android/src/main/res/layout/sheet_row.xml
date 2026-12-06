@@ -48,6 +48,15 @@
         android:tint="?attr/colorPrimary"
         android:visibility="gone" />
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/rowSwitch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <ImageButton
         android:id="@+id/rowAction"
         android:layout_width="40dp"

@@ -64,7 +64,6 @@
                 android:id="@+id/infoAuthor"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:background="?attr/selectableItemBackground"
                 android:paddingVertical="2dp"
                 android:textAppearance="?attr/textAppearanceBodySmall" />
