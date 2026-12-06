@@ -49,13 +49,15 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;28.2.13676358" "build-tools;36.1.0" >/dev/null
+          # Both the unit-test and the APK steps run the Rust build task, which
+          # needs cargo-ndk to find the NDK.
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Run unit tests
         run: ./gradlew :android:testDebugUnitTest --no-daemon
 
       - name: Build APKs (debug + release)
-        run: |
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" ./gradlew :android:assembleDebug :android:assembleRelease --no-daemon
+        run: ./gradlew :android:assembleDebug :android:assembleRelease --no-daemon
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
