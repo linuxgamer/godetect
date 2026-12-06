@@ -21,7 +21,7 @@ android {
         // local builds share one signature and update over each other without
         // uninstalling. Never use this key for store publishing.
         getByName("debug") {
-            storeFile = rootProject.file("signing/debug.keystore")
+            storeFile = rootProject.file("android/signing/debug.keystore")
         }
     }
 

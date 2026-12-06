@@ -6,3 +6,18 @@ android/src/main/jniLibs/
 rust/target/
 .kotlin/
 .idea/
+
+# Local build homes (large; recreate on a fresh checkout)
+/.cargo-home/
+/.rustup-home/
+/.gradle-home/
+/.android-home/
+/.gh-cache/
+/.cargo-proxy/
+/.gitconfig
+
+# Local analyzer checkout, artifacts and scratch files
+/tf2-demo-analyser/
+/dist/
+/screenshots/
+temp/

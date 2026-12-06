@@ -15,7 +15,7 @@ Kotlin Material UI (MainActivity / Settings / Assets / Player)
 
 - The player is **not** egui on screen. The desktop UI is not ported. Kotlin owns
   all visible UI; Rust renders the 3D scene into a `GLSurfaceView`.
-- The analyzer is an external checkout (`../tf2-demo-analyser`) during local
+- The analyzer is an external checkout (`tf2-demo-analyser/` in the repo root, gitignored) during local
   development. Only `patches/tf2-demo-analyser-android.patch` is ours; algorithms
   are untouched. For CI, fork it, apply the patch, and switch the path dependency
   in `rust/Cargo.toml` to the fork's git URL/rev.

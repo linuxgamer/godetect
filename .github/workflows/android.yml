@@ -13,13 +13,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # rust/Cargo.toml uses ../tf2-demo-analyser as a sibling path. The
+      # rust/Cargo.toml uses ../tf2-demo-analyser from rust/, i.e. the repo root. The
       # upstream checkout plus our patch reproduces the exact tree the local
       # build uses (the patch is generated from that commit).
       - name: Check out and patch the analyzer
         run: |
-          git clone https://github.com/wombo14/tf2-demo-analyser "$GITHUB_WORKSPACE/../tf2-demo-analyser"
-          cd "$GITHUB_WORKSPACE/../tf2-demo-analyser"
+          git clone https://github.com/wombo14/tf2-demo-analyser "$GITHUB_WORKSPACE/tf2-demo-analyser"
+          cd "$GITHUB_WORKSPACE/tf2-demo-analyser"
           git checkout af86636
           git apply "$GITHUB_WORKSPACE/patches/tf2-demo-analyser-android.patch"
 

@@ -11,7 +11,7 @@ One caveat: non-ASCII paths break Java properties files (`gradle.properties`,
 ```bash
 sudo pacman -S rustup          # or the rustup.rs installer
 rustup default stable
-rustup target add aarch64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 cargo install cargo-ndk        # lands in ~/.cargo/bin
 cargo install sccache --locked  # optional but strongly recommended
 ```
@@ -152,7 +152,7 @@ methods (`dev.godetect.tf2demo.DemoAnalysis`) — see AGENTS.md.
   ARM64 device/emulator with GLES 3.0.
 - The Rust build currently targets `arm64-v8a` only while the renderer is being
   brought up (`android/build.gradle.kts`).
-- The analyzer is a sibling checkout (`../tf2-demo-analyser`) during local
+- The analyzer checkout lives at `tf2-demo-analyser/` in the repo root during local
   development. For CI/releases, fork it, apply
   `patches/tf2-demo-analyser-android.patch`, and change the path dependency in
   `rust/Cargo.toml` to the fork's git URL/rev.
