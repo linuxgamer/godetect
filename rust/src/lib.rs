@@ -1,42 +1,37 @@
-//! JNI bridge between the Android app and the demo-analysis library.
+//! JNI bridge between the Android app and the tf2-demo-analyser library.
 //!
-//! The app owns all UI; this layer only translates a file descriptor plus a
-//! JSON config into a JSON result, mirroring the JSON shape that the desktop
-//! CLI's `print_detection_json` produces.
+//! The app owns all UI; this layer translates a file descriptor plus a JSON
+//! config into a JSON result, mirroring the desktop CLI's JSON shape.
+//!
+//! The 3D player lives in `player.rs`; it exports a separate set of JNI
+//! functions and is only called from the GLSurfaceView thread.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::io::FromRawFd;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use anyhow::{anyhow, Context};
 use jni::objects::{JClass, JObjectArray, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 
-use demo_analysis::lib::algorithm::{
-    analyse_multithreaded, apply_config, get_algorithms, normalize_config,
+use analysis_template::lib::algorithm::{
+    analyse_bytes_with_settings_and_threads, get_algorithms,
 };
-use demo_analysis::lib::parameters::Config;
-use demo_analysis::{MAX_WORKERS, PROGRESS_CURRENT, PROGRESS_TOTAL, SILENT, WORKER_TICKS};
+use analysis_template::lib::general_settings::GeneralSettings;
+use analysis_template::lib::parameters::Parameters;
+use analysis_template::{get_average_progress, reset_progress, CANCEL_ANALYSIS, SILENT};
 
-// Dev algorithms dump debug data into ./output and panic in init() when that
-// fails, which would abort the whole scan on Android. They are never exposed
-// to the app, even if requested by name.
-const DEV_ALGORITHMS: &[&str] = &["all_messages", "write_to_file", "viewangles_to_csv"];
+mod player;
 
-// Set by cancelAnalysis(); the progress callback panics when it sees true,
-// which unwinds out of the parse loop and gets caught by the outer
-// catch_unwind as a regular error - the upstream analyse() has no other way
-// to abort mid-demo.
-static CANCELLED: AtomicBool = AtomicBool::new(false);
-
-fn check_cancelled() {
-    if CANCELLED.load(Ordering::Relaxed) {
-        panic!("analysis cancelled by user");
-    }
-}
+// Bionic only gained `pthread_atfork` in API 28; the NDK's crtbegin provides a
+// weak stub for older API levels, which is enough for this process (it never
+// forks). An explicit strong definition here now collides with that stub:
+// ld.lld: error: duplicate symbol: pthread_atfork. Keep one only if a toolchain
+// without the stub reports an undefined reference.
 
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
@@ -64,8 +59,9 @@ pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_version<'local>(
     }
 }
 
-// Full algorithm registry for the settings UI: name, default flag and the
-// parameter schema. Dev algorithms are excluded; they make no sense on Android.
+/// Algorithm registry for the settings UI: name, upstream default, the
+/// parameter schema, and the upstream tooltip. The dev algorithms that write
+/// files do not exist in this build.
 #[no_mangle]
 pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_algorithmsJsonRaw<'local>(
     mut env: JNIEnv<'local>,
@@ -76,22 +72,25 @@ pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_algorithmsJsonRaw<
         let mut entries = Vec::with_capacity(algorithms.len());
         for algorithm in algorithms.iter_mut() {
             let name = algorithm.algorithm_name().to_string();
-            if DEV_ALGORITHMS.contains(&name.as_str()) {
-                continue;
-            }
+            let default = algorithm.default_enabled();
+            let tooltip = algorithm.tooltip();
             let params = match algorithm.params() {
-                Some(params) => serde_json::to_value(params)?,
+                Some(params) => {
+                    let mut params = params.clone();
+                    // The enabled flag is a separate switch in the app UI.
+                    params.remove("enabled");
+                    serde_json::to_value(params)?
+                }
                 None => serde_json::Value::Null,
             };
             entries.push(serde_json::json!({
                 "name": name,
-                "default": algorithm.default(),
+                "default": default,
                 "params": params,
+                "tooltip": tooltip,
             }));
         }
-        Ok(env
-            .new_string(serde_json::to_string(&entries)?)?
-            .into_raw())
+        Ok(env.new_string(serde_json::to_string(&entries)?)?.into_raw())
     })();
     match result {
         Ok(json) => json,
@@ -102,10 +101,9 @@ pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_algorithmsJsonRaw<
     }
 }
 
-// Blocking call: reads the whole demo from `fd` (ownership is transferred, the
-// descriptor is closed before returning), runs the analysis on up to `threads`
-// worker threads and returns the detections JSON. Panics inside the library
-// are caught and surface as a Java RuntimeException instead of killing the app.
+/// Blocking call: reads the whole demo from `fd` (ownership is transferred, the
+/// descriptor is closed before returning), runs the analysis on up to `threads`
+/// worker threads and returns the detections JSON.
 #[no_mangle]
 pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_analyse<'local>(
     mut env: JNIEnv<'local>,
@@ -133,8 +131,7 @@ fn run_analysis(
     threads: jint,
 ) -> anyhow::Result<jstring> {
     // SAFETY: the app hands the descriptor over via detachFd(), so this side
-    // owns it from here on. File closes it on drop, including on early returns,
-    // so it must be adopted before anything can fail.
+    // owns it from here on. File closes it on drop, including on early returns.
     let mut file = unsafe { File::from_raw_fd(fd) };
 
     let requested: Vec<String> = {
@@ -148,46 +145,50 @@ fn run_analysis(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
-    let config: Config = {
+    let config: HashMap<String, Parameters> = {
         let raw: String = env.get_string(config_str)?.into();
         serde_json::from_str(&raw).context("invalid config JSON")?
     };
 
     SILENT.store(true, Ordering::Relaxed);
+    CANCEL_ANALYSIS.store(false, Ordering::Relaxed);
 
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).context("reading demo file")?;
 
     let json = panic::catch_unwind(AssertUnwindSafe(|| -> anyhow::Result<String> {
         let mut algorithms = get_algorithms();
-        algorithms.retain(|a| !DEV_ALGORITHMS.contains(&a.algorithm_name()));
         if requested.is_empty() {
-            algorithms.retain(|a| a.default());
+            algorithms.retain_mut(|a| a.default_enabled());
         } else {
             algorithms.retain(|a| requested.iter().any(|n| n == a.algorithm_name()));
         }
         if algorithms.is_empty() {
             return Err(anyhow!("no algorithms selected"));
         }
+        for algorithm in algorithms.iter_mut() {
+            if let Some(params) = config.get(algorithm.algorithm_name()) {
+                if let Some(target) = algorithm.params() {
+                    *target = params.clone();
+                }
+            }
+        }
+        let settings = GeneralSettings::from_config(&config);
+        reset_progress(threads.max(1) as usize);
 
-        let (normalized, _) = normalize_config(&config);
-        apply_config(&mut algorithms, &normalized);
-
-        let analyser = match analyse_multithreaded(
+        let analyser = analyse_bytes_with_settings_and_threads(
             &bytes,
             algorithms,
-            threads.max(1) as usize,
-            |_worker, _current, _total| check_cancelled(),
-        ) {
-            Ok(analyser) => analyser,
-            // In multithreaded mode a worker panic surfaces as this generic
-            // join error; if a cancel was requested, report that instead.
-            Err(e) => {
-                check_cancelled();
-                return Err(e);
+            &settings,
+            Some(threads.max(1) as usize),
+        )
+        .map_err(|e| {
+            if CANCEL_ANALYSIS.load(Ordering::Relaxed) {
+                anyhow!("analysis cancelled")
+            } else {
+                e
             }
-        };
-        check_cancelled();
+        })?;
 
         // The header carries only the author's nick; expose their SteamID64
         // when exactly one known player has that nick.
@@ -210,6 +211,7 @@ fn run_analysis(
             "author_steamid": author_steamid,
             "players": analyser.state.player_names,
             "detections": analyser.detections,
+            "parse_error": analyser.parse_error,
         });
         Ok(serde_json::to_string(&analysis)?)
     }))
@@ -223,7 +225,7 @@ pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_progressCurrent<'l
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) -> jint {
-    PROGRESS_CURRENT.load(Ordering::Relaxed) as jint
+    get_average_progress().0 as jint
 }
 
 #[no_mangle]
@@ -231,29 +233,24 @@ pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_progressTotal<'loc
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) -> jint {
-    PROGRESS_TOTAL.load(Ordering::Relaxed) as jint
+    get_average_progress().1 as jint
 }
 
-// Atomics persist across runs; reset them so a fresh scan starts from zero.
+/// Atomics persist across runs; reset them so a fresh scan starts from zero.
 #[no_mangle]
 pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_resetProgress<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) {
-    PROGRESS_CURRENT.store(0, Ordering::Relaxed);
-    PROGRESS_TOTAL.store(0, Ordering::Relaxed);
-    CANCELLED.store(false, Ordering::Relaxed);
-    for slot in WORKER_TICKS.iter().take(MAX_WORKERS) {
-        slot.store(0, Ordering::Relaxed);
-    }
+    CANCEL_ANALYSIS.store(false, Ordering::Relaxed);
+    reset_progress(1);
 }
 
-// Aborts a running analysis: the progress callback panics on the next tick
-// and the JNI entry point reports it as a normal error.
+/// Aborts a running analysis; the parser loop checks this flag between packets.
 #[no_mangle]
 pub extern "system" fn Java_dev_godetect_tf2demo_DemoAnalysis_cancelAnalysis<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) {
-    CANCELLED.store(true, Ordering::Relaxed);
+    CANCEL_ANALYSIS.store(true, Ordering::Relaxed);
 }

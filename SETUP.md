@@ -11,8 +11,9 @@ One caveat: non-ASCII paths break Java properties files (`gradle.properties`,
 ```bash
 sudo pacman -S rustup          # or the rustup.rs installer
 rustup default stable
-rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 cargo install cargo-ndk        # lands in ~/.cargo/bin
+cargo install sccache --locked  # optional but strongly recommended
 ```
 
 Distro `cargo`/`rustc` can stay — rustup shims in `~/.cargo/bin` shadow them
@@ -27,7 +28,9 @@ unzip ~/Downloads/commandlinetools-linux-*.zip
 mv cmdline-tools latest        # must be latest/ or sdkmanager won't find the SDK root
 
 yes | latest/bin/sdkmanager --licenses
-latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
+latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+# NDK: r28 works on both x86_64 and aarch64 hosts.
+latest/bin/sdkmanager "ndk;28.2.13676358"
 ```
 
 ## 3. JDK and Gradle
@@ -51,7 +54,7 @@ unzip -q gradle.zip && rm gradle.zip
 
 ```bash
 export ANDROID_HOME="$HOME/android-sdk"      # or ~/Проекты/android-sdk
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 export JAVA_HOME="$HOME/tools/jdk-21.0.12.1+1"
 export PATH="$HOME/.cargo/bin:$PATH"
 ```
@@ -59,9 +62,22 @@ export PATH="$HOME/.cargo/bin:$PATH"
 ## 5. Build
 
 ```bash
-./gradlew :android:assembleDebug :android:assembleRelease
-adb install android/build/outputs/apk/debug/demo-analysis-android-debug.apk
+# sccache is picked up automatically by the Gradle buildRust task when installed.
+./gradlew :android:assembleDebug
+adb install -r android/build/outputs/apk/debug/demo-analysis-android-debug.apk
 ```
+
+`assembleRelease` runs R8. For Rust-only iteration use `cargo check` or a debug
+`.so`; build the fat-LTO artifact only when needed:
+
+```bash
+cd rust
+cargo build --profile dist --target aarch64-linux-android --lib
+```
+
+The Gradle task uses `cargo-ndk` with the NDK toolchain. Keep one Cargo target
+directory (`rust/target`); switching to a new `CARGO_TARGET_DIR` forces a full
+dependency rebuild.
 
 ## 6. Uninstall everything
 
@@ -127,3 +143,18 @@ ls ~/.cargo ~/.rustup ~/android-sdk ~/tools ~/.gradle 2>&1   # all "No such file
 The JNI layer runs under a host JVM: `cargo build` in `rust/`, then load
 `libdemo_analysis_android.so` from a Java class declaring the same native
 methods (`dev.godetect.tf2demo.DemoAnalysis`) — see AGENTS.md.
+
+
+## 3D player/GLES notes (current rewrite)
+
+- The player renders into a GLSurfaceView with OpenGL ES 3.0. The analyzer's
+  renderer is patched for GLSL ES 3.00 (see `patches/`), so the build needs an
+  ARM64 device/emulator with GLES 3.0.
+- The Rust build currently targets `arm64-v8a` only while the renderer is being
+  brought up (`android/build.gradle.kts`).
+- The analyzer is a sibling checkout (`../tf2-demo-analyser`) during local
+  development. For CI/releases, fork it, apply
+  `patches/tf2-demo-analyser-android.patch`, and change the path dependency in
+  `rust/Cargo.toml` to the fork's git URL/rev.
+- TF2 assets are imported in-app (Settings -> 3D player assets); no permission is
+  needed because they are copied into the app's external files directory.

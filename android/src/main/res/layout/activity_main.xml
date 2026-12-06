@@ -11,26 +11,11 @@
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/appBackgroundColor">
 
-        <LinearLayout
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center_vertical|start"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/app_name"
-                android:textAppearance="?attr/textAppearanceTitleLarge" />
-
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginStart="8dp"
-                android:contentDescription="@string/app_name"
-                android:src="@mipmap/ic_launcher" />
-        </LinearLayout>
+            android:text="@string/app_name"
+            android:textAppearance="?attr/textAppearanceTitleLarge" />
     </com.google.android.material.appbar.MaterialToolbar>
 
     <TextView
@@ -67,10 +52,19 @@
                 android:textAppearance="?attr/textAppearanceTitleMedium" />
 
             <TextView
+                android:id="@+id/infoMap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:paddingVertical="2dp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/infoAuthor"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="2dp"
                 android:background="?attr/selectableItemBackground"
                 android:paddingVertical="2dp"
                 android:textAppearance="?attr/textAppearanceBodySmall" />

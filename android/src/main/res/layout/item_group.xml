@@ -34,6 +34,18 @@
         android:textAppearance="?attr/textAppearanceLabelMedium" />
 
     <ImageView
+        android:id="@+id/groupWatch"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/watch_3d"
+        android:scaleType="center"
+        android:src="@drawable/ic_play"
+        android:tint="?attr/colorOnSurface"
+        android:visibility="gone" />
+
+    <ImageView
         android:id="@+id/groupAction"
         android:layout_width="28dp"
         android:layout_height="28dp"

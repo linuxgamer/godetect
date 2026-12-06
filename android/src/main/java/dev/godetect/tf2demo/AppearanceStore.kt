@@ -24,6 +24,7 @@ object AppearanceStore {
     private const val PREFS = "appearance"
     private const val KEY_MODE = "theme_mode"
     private const val KEY_PROFILE_SITE = "profile_site"
+    private const val KEY_AMOLED = "amoled"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -32,6 +33,24 @@ object AppearanceStore {
 
     fun setThemeMode(context: Context, mode: Int) {
         prefs(context).edit().putInt(KEY_MODE, mode).apply()
+    }
+
+    /** Pure-black dark theme. Only takes effect while the dark UI is active. */
+    fun isAmoled(context: Context): Boolean = prefs(context).getBoolean(KEY_AMOLED, false)
+
+    fun setAmoled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AMOLED, enabled).apply()
+    }
+
+    /**
+     * Applies the AMOLED colour overlay when the user enabled it and the
+     * resolved theme is dark. Call before `setContentView` so the whole screen
+     * inflates with the black palette.
+     */
+    fun applyAmoled(activity: Activity) {
+        if (isAmoled(activity) && isDarkUi(activity)) {
+            activity.theme.applyStyle(R.style.ThemeOverlay_GoDetect_Amoled, true)
+        }
     }
 
     /** Which site player rows open; defaults to Steam. */

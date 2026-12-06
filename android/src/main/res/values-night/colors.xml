@@ -6,4 +6,15 @@
     <color name="app_background">#121214</color>
     <color name="panel_background">#1C1C1F</color>
     <color name="detail_background">#26262A</color>
+
+    <!-- 3D player chrome (night). -->
+    <color name="player_panel">#F215181D</color>
+    <color name="player_on_panel">#FFF2F2F2</color>
+    <color name="player_on_panel_secondary">#B3FFFFFF</color>
+    <color name="player_chip">#2EFFFFFF</color>
+    <color name="player_scrim_start">#CC000000</color>
+    <color name="player_bar">#F2101216</color>
+    <color name="player_sheet">#FF15181D</color>
+    <color name="player_handle">#4DFFFFFF</color>
+    <color name="player_banner">#FFFFD37A</color>
 </resources>

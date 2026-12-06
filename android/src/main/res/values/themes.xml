@@ -8,4 +8,12 @@
         <item name="appPanelColor">@color/panel_background</item>
         <item name="appDetailColor">@color/detail_background</item>
     </style>
+
+    <!-- Pure black for AMOLED panels; applied on top of the dark theme only. -->
+    <style name="ThemeOverlay.GoDetect.Amoled" parent="">
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="appBackgroundColor">#FF000000</item>
+        <item name="appPanelColor">#FF0A0A0B</item>
+        <item name="appDetailColor">#FF1A1A1C</item>
+    </style>
 </resources>

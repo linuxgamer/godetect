@@ -3,10 +3,20 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_pick"
-        android:title="@string/pick_demo"
-        app:showAsAction="ifRoom|withText" />
+        android:icon="@drawable/ic_folder"
+        android:iconTint="?attr/colorOnSurface"
+        android:title="@string/open_demo"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_watch"
+        android:icon="@drawable/ic_play"
+        android:iconTint="?attr/colorOnSurface"
+        android:title="@string/watch_3d"
+        app:showAsAction="always" />
     <item
         android:id="@+id/action_settings"
+        android:icon="@drawable/ic_gear"
+        android:iconTint="?attr/colorOnSurface"
         android:title="@string/settings"
-        app:showAsAction="ifRoom|withText" />
+        app:showAsAction="always" />
 </menu>

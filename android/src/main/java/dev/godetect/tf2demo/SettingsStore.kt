@@ -21,6 +21,7 @@ object SettingsStore {
     private const val KEY_PARAMS = "params"
     private const val KEY_THREADS = "threads"
     private const val KEY_MAX_DEMO_BYTES = "max_demo_bytes"
+    private const val KEY_PLAYER_HUD = "player_hud"
 
     /** Valid worker counts for `analyse`; each worker re-reads the demo. */
     val THREAD_OPTIONS = listOf(1, 2, 4)
@@ -37,6 +38,16 @@ object SettingsStore {
     fun setThreads(context: Context, threads: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putInt(KEY_THREADS, threads).apply()
+    }
+
+    /** 3D player FPS/tick/time counters; on by default. */
+    fun playerHud(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PLAYER_HUD, true)
+
+    fun setPlayerHud(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PLAYER_HUD, enabled).apply()
     }
 
     /** Auto means ~1/4 of total RAM, clamped to the largest option (2 GB). */
@@ -86,7 +97,7 @@ object SettingsStore {
     // Algorithms the desktop disables by default but the app runs by default:
     // on mobile every bit of signal counts, dev algorithms stay excluded by
     // the Rust side regardless.
-    val FORCE_DEFAULT_ON = setOf("backtrack", "double_tap", "nocrex/aimsnap")
+    val FORCE_DEFAULT_ON = emptySet<String>()
 
     class State(
         val enabled: MutableMap<String, Boolean> = mutableMapOf(),
@@ -207,7 +218,7 @@ object SettingsStore {
         Kind.BOOL -> value is Boolean
         // Desktop accepts a float literal where an int is declared (`8.0`).
         Kind.INT -> value is Int || (value is Double && Math.floor(value) == value)
-        Kind.FLOAT -> value is Number && value !is Boolean
+        Kind.FLOAT -> value is Number
     }
 
     private fun typed(value: Any, kind: Kind): Any = when (kind) {

@@ -36,6 +36,9 @@ class DetectionAdapter(
     /** Player-row action button: open the profile on the remembered site. */
     var onOpenProfile: ((String) -> Unit)? = null
 
+    /** Play button on a player row: open the demo at their first detection. */
+    var onWatch3D: ((Long, Int) -> Unit)? = null
+
     /** Algorithm-row long-press: show what this detector looks for. */
 
     sealed class Item {
@@ -47,6 +50,8 @@ class DetectionAdapter(
             val expanded: Boolean,
             /** Value copied on long-press, if any (player SteamID). */
             val copyValue: String?,
+            /** First detection tick, for the 3D watch button. */
+            val firstTick: Int = 0,
         ) : Item()
 
         /** Leaf row inside the gray detail area; long-press copies its tick. */
@@ -95,6 +100,7 @@ class DetectionAdapter(
                         meta = "$total · ${node.steamId}",
                         expanded = playerExpanded,
                         copyValue = node.steamId.toString(),
+                        firstTick = node.algorithms.values.flatten().minOfOrNull { it.tick } ?: 0,
                     )
                 )
                 if (!playerExpanded) continue
@@ -155,6 +161,7 @@ class DetectionAdapter(
         private val name = view.findViewById<TextView>(R.id.groupName)
         private val meta = view.findViewById<TextView>(R.id.groupMeta)
         private val action = view.findViewById<ImageView>(R.id.groupAction)
+        private val watch = view.findViewById<ImageView>(R.id.groupWatch)
 
         fun bind(group: Item.Group) {
             name.text = group.label
@@ -181,9 +188,15 @@ class DetectionAdapter(
                     view.isPressed = false
                     onOpenProfile?.invoke(group.copyValue)
                 }
+                watch.visibility = View.VISIBLE
+                watch.setOnClickListener { view ->
+                    view.isPressed = false
+                    onWatch3D?.invoke(group.copyValue.toLongOrNull() ?: 0L, group.firstTick)
+                }
             } else {
                 itemView.isLongClickable = false
                 action.visibility = View.GONE
+                watch.visibility = View.GONE
                 // Algorithm rows: long-press explains the detector. The key
                 // carries the player prefix; the label is the algorithm name.
                 itemView.setOnLongClickListener { view ->

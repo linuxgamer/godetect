@@ -37,14 +37,14 @@ jobs:
 
       - name: Install NDK
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" >/dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" >/dev/null
 
       - name: Run unit tests
         run: ./gradlew :android:testDebugUnitTest --no-daemon
 
       - name: Build APKs (debug + release)
         run: |
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973" ./gradlew :android:assembleDebug :android:assembleRelease --no-daemon
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" ./gradlew :android:assembleDebug :android:assembleRelease --no-daemon
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

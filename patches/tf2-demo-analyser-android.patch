@@ -1,0 +1,655 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 61d0c7c..8ae0950 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -29,7 +29,6 @@ bitbuffer = "0.11.1"
+ getopts = "0.2.23"
+ itertools = "0.14.0"
+ lazy_static = "1.5.0"
+-mimalloc = { version = "0.1", default-features = false }
+ num_cpus = "1.16"
+ opener = "0.8.2"
+ rfd = { version = "0.15.3", optional = true }
+@@ -57,7 +56,9 @@ dem_compress = { path = "dem_compress", default-features = false }
+ dkca = { git = "https://github.com/notreal-diplodocus/tf2-demo-compression-tool" }
+ 
+ eframe = { version = "0.31.1", optional = true }
+-egui = { version = "0.31.1", optional = true }
++egui = { version = "0.31.1", optional = true, default-features = false, features = ["default_fonts"] }
++egui_glow = { version = "0.31.1", optional = true }
++glow = { version = "0.16", optional = true }
+ rayon = { version = "1.10", optional = true }
+ unsafe-libopus = { version = "0.2.0", optional = true }
+ 
+@@ -72,9 +73,15 @@ vtf = { version = "0.4.1", optional = true }
+ cpal = { version = "0.15.3", optional = true }
+ symphonia = { version = "0.5.4", default-features = false, features = ["mp3"], optional = true }
+ 
++# mimalloc's C code uses glibc's pthread_atfork, which bionic does not export;
++# it is only used by the desktop binaries, not by the library.
++[target.'cfg(not(target_os = "android"))'.dependencies]
++mimalloc = { version = "0.1", default-features = false }
++
+ [features]
+-gui = [ "eframe", "egui", "dep:log", "dep:rfd", "dep:sha2", "player" ]
+-player = [ "eframe", "egui", "dep:bytemuck", "dep:cpal", "dep:glam", "dep:image", "dep:symphonia", "dep:tf-asset-loader", "dep:unsafe-libopus", "dep:vbsp", "dep:vmdl", "dep:vtf" ]
++audio = [ "dep:cpal" ]
++gui = [ "eframe", "dep:egui", "dep:log", "dep:rfd", "dep:sha2", "audio", "player" ]
++player = [ "dep:egui", "dep:egui_glow", "dep:glow", "dep:bytemuck", "dep:glam", "dep:image", "dep:symphonia", "dep:tf-asset-loader", "dep:unsafe-libopus", "dep:vbsp", "dep:vmdl", "dep:vtf" ]
+ experimental = [ "dep:unsafe-libopus" ]
+ parallel = [ "dep:rayon", "dem_compress/parallel" ]
+ rcon = [ "gui" ]
+diff --git a/dem_compress/Cargo.toml b/dem_compress/Cargo.toml
+index 050590a..433a4b1 100644
+--- a/dem_compress/Cargo.toml
++++ b/dem_compress/Cargo.toml
+@@ -12,6 +12,6 @@ parallel = ["dep:rayon"]
+ anyhow = "1.0.98"
+ bitbuffer = "0.11.1"
+ rayon = { version = "1.10", optional = true }
+-tf-demo-parser = { path = "../vendor/tf-demo-parser" }
++tf-demo-parser = "0.6.4"
+ zstd = "0.14"
+ 
+diff --git a/src/player/audio.rs b/src/player/audio.rs
+index e50cbb7..3d52224 100644
+--- a/src/player/audio.rs
++++ b/src/player/audio.rs
+@@ -6,6 +6,7 @@ use std::sync::{mpsc, Arc, Mutex};
+ use std::thread::JoinHandle;
+ use std::time::Duration;
+ 
++#[cfg(not(target_os = "android"))]
+ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+ use glam::Vec3;
+ 
+@@ -240,6 +241,7 @@ impl Mixer {
+     }
+ }
+ 
++#[cfg(not(target_os = "android"))]
+ /// The sound output: a mixer that the output device pulls from on its own thread.
+ pub struct Audio {
+     mixer: Arc<Mutex<Mixer>>,
+@@ -248,6 +250,7 @@ pub struct Audio {
+     rate: u32,
+ }
+ 
++#[cfg(not(target_os = "android"))]
+ impl Audio {
+     /// Opens the default output device. `None` when there's no sound device.
+     pub fn start() -> Option<Self> {
+@@ -349,6 +352,7 @@ impl Audio {
+ 
+ }
+ 
++#[cfg(not(target_os = "android"))]
+ impl Drop for Audio {
+     fn drop(&mut self) {
+         self.stop.store(true, Ordering::Relaxed);
+@@ -359,6 +363,7 @@ impl Drop for Audio {
+     }
+ }
+ 
++#[cfg(not(target_os = "android"))]
+ /// Opens the default output device with the mixer feeding it, and its sample rate.
+ fn open_stream(mixer: Arc<Mutex<Mixer>>) -> Option<(cpal::Stream, u32)> {
+     let device = cpal::default_host().default_output_device()?;
+@@ -421,6 +426,26 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>) -> Option<(cpal::Stream, u32)> {
+     Some((stream, rate))
+ }
+ 
++
++/// Android has no audio backend in this build; the player is visual only for now.
++/// The API mirrors the desktop Audio so the shared player code compiles unchanged.
++#[cfg(target_os = "android")]
++pub struct Audio;
++
++#[cfg(target_os = "android")]
++impl Audio {
++    pub fn start() -> Option<Self> { None }
++    pub fn rate(&self) -> u32 { 0 }
++    pub fn start_recording(&self, _silent: bool) {}
++    pub fn take_recording(&self) -> Vec<f32> { Vec::new() }
++    pub fn play(&self, _clip: Arc<Clip>, _gains: [f32; 2], _pitch: f32, _tag: u64, _looping: bool, _from: f64) {}
++    pub fn update(&self, _tag: u64, _gains: [f32; 2], _pitch: f32) -> bool { false }
++    pub fn stop(&self, _tag: u64) {}
++    pub fn stop_matching(&self, _tag: u64, _mask: u64) {}
++    pub fn stop_all(&self) {}
++    pub fn set_volume(&self, _volume: f32) {}
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/src/player/renderer.rs b/src/player/renderer.rs
+index 371be6c..76c936e 100644
+--- a/src/player/renderer.rs
++++ b/src/player/renderer.rs
+@@ -1,7 +1,7 @@
+ //! Draws the world with OpenGL into an offscreen image, which then gets copied
+ //! into the egui window. Everything here runs on the UI thread.
+ 
+-use eframe::glow::{self, HasContext};
++use glow::{self, HasContext};
+ use glam::Mat4;
+ 
+ use super::assets::Image;
+@@ -9,7 +9,21 @@ use super::characters::{MeshData, SkinnedVertex, MAX_BONES};
+ use super::skeleton::BoneMatrix;
+ use super::map::{LightCube, MapData, Material, ModelVertex, Sun, WorldVertex, PROP_LIGHT_WIDTH};
+ 
++// Phones are fill-rate bound: 4x MSAA on a 3-megapixel surface costs more than
++// the edges are worth at phone pixel densities, so Android renders unmultisampled.
++#[cfg(target_os = "android")]
++const MSAA_SAMPLES: i32 = 1;
++#[cfg(not(target_os = "android"))]
+ const MSAA_SAMPLES: i32 = 4;
++
++/// Internal render resolution. On Android the frame is rendered below screen
++/// resolution and blitted up (linear filtered), which is the cheapest large win
++/// on mid-range GPUs; the UI text stays sharp because it is Android-side.
++#[cfg(target_os = "android")]
++const RENDER_SCALE: f32 = 0.75;
++#[cfg(not(target_os = "android"))]
++const RENDER_SCALE: f32 = 1.0;
++
+ const INSTANCE_FLOATS: usize = 16 + 18 + 4 + 1;
+ const TEXTURE_MAX_ANISOTROPY: u32 = 0x84FE;
+ const MAX_ANISOTROPY_LIMIT: u32 = 0x84FF;
+@@ -312,12 +326,28 @@ struct Program {
+     sun_color: Option<glow::UniformLocation>,
+ }
+ 
++/// Android only has GLES; the desktop shaders use `#version 330 core`. Add the
++/// ES header and the precision qualifiers GLSL ES requires.
++fn shader_source(source: &str, fragment: bool) -> String {
++    if cfg!(target_os = "android") {
++        let header = if fragment {
++            "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;"
++        } else {
++            "#version 300 es\nprecision highp float;\nprecision highp int;"
++        };
++        source.replacen("#version 330 core", header, 1)
++    } else {
++        source.to_owned()
++    }
++}
++
+ unsafe fn compile(gl: &glow::Context, vertex: &str, fragment: &str) -> Result<Program, String> {
+     let program = gl.create_program()?;
+     let mut shaders = Vec::new();
+     for (kind, source) in [(glow::VERTEX_SHADER, vertex), (glow::FRAGMENT_SHADER, fragment)] {
+         let shader = gl.create_shader(kind)?;
+-        gl.shader_source(shader, source);
++        let source = shader_source(source, kind == glow::FRAGMENT_SHADER);
++        gl.shader_source(shader, &source);
+         gl.compile_shader(shader);
+         if !gl.get_shader_compile_status(shader) {
+             return Err(gl.get_shader_info_log(shader));
+@@ -393,10 +423,16 @@ impl Targets {
+         gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, MSAA_SAMPLES, glow::RGBA8, width, height);
+         let depth = gl.create_renderbuffer().expect("no renderbuffer");
+         gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
++        // ES 3.0 guarantees DEPTH_COMPONENT24; 32F is only core in desktop GL.
++        let depth_format = if cfg!(target_os = "android") {
++            glow::DEPTH_COMPONENT24
++        } else {
++            glow::DEPTH_COMPONENT32F
++        };
+         gl.renderbuffer_storage_multisample(
+             glow::RENDERBUFFER,
+             MSAA_SAMPLES,
+-            glow::DEPTH_COMPONENT32F,
++            depth_format,
+             width,
+             height,
+         );
+@@ -821,16 +857,38 @@ impl Renderer {
+ 
+             let lightmap = gl.create_texture()?;
+             gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
++            // GLES does not have to support RGB16F as a renderable internal format,
++            // and a 3-floats-per-texel buffer cannot be uploaded with format RGBA:
++            // that shifts every texel by one float and garbles the lighting (the
++            // rainbow surfaces). On Android the lightmap is expanded to RGBA.
++            #[cfg(target_os = "android")]
++            let lightmap_owned: Vec<f32> = {
++                let mut texels = Vec::with_capacity(map.lightmap.len() / 3 * 4);
++                for texel in map.lightmap.chunks_exact(3) {
++                    texels.extend_from_slice(texel);
++                    texels.push(1.0);
++                }
++                texels
++            };
++            #[cfg(target_os = "android")]
++            let lightmap_pixels: &[f32] = &lightmap_owned;
++            #[cfg(not(target_os = "android"))]
++            let lightmap_pixels: &[f32] = &map.lightmap;
++            let (lightmap_internal, lightmap_format) = if cfg!(target_os = "android") {
++                (glow::RGBA16F as i32, glow::RGBA)
++            } else {
++                (glow::RGB16F as i32, glow::RGB)
++            };
+             gl.tex_image_2d(
+                 glow::TEXTURE_2D,
+                 0,
+-                glow::RGB16F as i32,
++                lightmap_internal,
+                 map.lightmap_width as i32,
+                 map.lightmap_height as i32,
+                 0,
+-                glow::RGB,
++                lightmap_format,
+                 glow::FLOAT,
+-                glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&map.lightmap))),
++                glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(lightmap_pixels))),
+             );
+             for (name, value) in [
+                 (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+@@ -1277,19 +1335,26 @@ impl Renderer {
+             return;
+         }
+         unsafe {
+-            let stale = self.targets.as_ref().is_none_or(|t| t.width != width || t.height != height);
++            // Render at an internal resolution and upscale into the window. The
++            // viewport and targets use the scaled size, the final blit the window.
++            let render_width = ((width as f32 * RENDER_SCALE).round() as i32).max(1);
++            let render_height = ((height as f32 * RENDER_SCALE).round() as i32).max(1);
++            let stale = self
++                .targets
++                .as_ref()
++                .is_none_or(|t| t.width != render_width || t.height != render_height);
+             if stale {
+                 if let Some(old) = self.targets.take() {
+                     old.destroy(gl);
+                 }
+-                self.targets = Some(Targets::new(gl, width, height));
++                self.targets = Some(Targets::new(gl, render_width, render_height));
+             }
+             let targets = self.targets.as_ref().expect("targets were just created");
+ 
+             gl.disable(glow::SCISSOR_TEST);
+             gl.disable(glow::CULL_FACE);
+             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(targets.multisampled));
+-            gl.viewport(0, 0, width, height);
++            gl.viewport(0, 0, render_width, render_height);
+             gl.color_mask(true, true, true, true);
+             gl.depth_mask(true);
+             gl.clear_color(0.33, 0.42, 0.5, 1.0);
+@@ -1397,21 +1462,32 @@ impl Renderer {
+ 
+             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(targets.multisampled));
+             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(targets.resolved));
+-            gl.blit_framebuffer(0, 0, width, height, 0, 0, width, height, glow::COLOR_BUFFER_BIT, glow::NEAREST);
++            gl.blit_framebuffer(
++                0,
++                0,
++                render_width,
++                render_height,
++                0,
++                0,
++                render_width,
++                render_height,
++                glow::COLOR_BUFFER_BIT,
++                glow::NEAREST,
++            );
+ 
+             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(targets.resolved));
+             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target);
+             gl.blit_framebuffer(
+                 0,
+                 0,
+-                width,
+-                height,
++                render_width,
++                render_height,
+                 left,
+                 bottom,
+                 left + width,
+                 bottom + height,
+                 glow::COLOR_BUFFER_BIT,
+-                glow::NEAREST,
++                glow::LINEAR,
+             );
+             gl.bind_framebuffer(glow::FRAMEBUFFER, target);
+         }
+diff --git a/src/player/script.rs b/src/player/script.rs
+index 8f64452..8a9afc3 100644
+--- a/src/player/script.rs
++++ b/src/player/script.rs
+@@ -24,7 +24,7 @@ use std::collections::VecDeque;
+ use std::path::PathBuf;
+ use std::time::{Duration, Instant};
+ 
+-use eframe::egui;
++use egui;
+ 
+ /// The environment variable naming the script file.
+ pub const SCRIPT_VARIABLE: &str = "DEMO_ANALYSIS_SCRIPT";
+diff --git a/src/player/tabs.rs b/src/player/tabs.rs
+index 741dfda..96b0c74 100644
+--- a/src/player/tabs.rs
++++ b/src/player/tabs.rs
+@@ -4,8 +4,8 @@
+ 
+ use std::path::{Path, PathBuf};
+ 
+-use eframe::egui::{self, Color32, RichText};
+-use eframe::glow;
++use egui::{self, Color32, RichText};
++use glow;
+ 
+ use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
+ 
+diff --git a/src/player/view.rs b/src/player/view.rs
+index 9e5d0bc..17db29f 100644
+--- a/src/player/view.rs
++++ b/src/player/view.rs
+@@ -6,7 +6,8 @@ use std::path::PathBuf;
+ use std::sync::mpsc::{self, Receiver};
+ use std::sync::{Arc, Mutex};
+ 
+-use eframe::{egui_glow, glow};
++use egui_glow;
++use glow;
+ use egui::{Align2, Color32, FontId, Key, PointerButton, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+ use glam::{Mat4, Vec3, Vec4};
+ 
+@@ -1348,8 +1349,9 @@ impl DemoPlayer {
+         }
+     }
+ 
+-    /// Shows the player. Returns false once the user has closed it.
+-    pub fn show(&mut self, ctx: &egui::Context) -> bool {
++    /// Advances a background load without drawing anything. The mobile player
++    /// calls this from the GL thread; `show` calls it for the desktop UI.
++    pub fn poll(&mut self) {
+         if let State::Loading(loading) = &self.state {
+             match loading.result.try_recv() {
+                 Ok(Ok(loaded)) => {
+@@ -1362,7 +1364,25 @@ impl DemoPlayer {
+                 }
+             }
+         }
++    }
++
++    /// Label and 0..1 progress while the demo/map is loading.
++    pub fn loading(&self) -> Option<(String, f32)> {
++        match &self.state {
++            State::Loading(loading) => {
++                let (label, share) = loading
++                    .progress
++                    .lock()
++                    .map_or((String::new(), 0.0), |progress| (progress.label.clone(), progress.share));
++                Some((label, share))
++            }
++            _ => None,
++        }
++    }
+ 
++    /// Shows the player. Returns false once the user has closed it.
++    pub fn show(&mut self, ctx: &egui::Context) -> bool {
++        self.poll();
+         match &mut self.state {
+             State::Loading(loading) => {
+                 let (label, share) = loading
+@@ -1662,7 +1682,9 @@ impl Session {
+             saved_options: None,
+             orbit: None,
+             chase_distance: CHASE_BEHIND,
+-            audio: super::audio::Audio::start(),
++            // cpal needs an Android JNI/ndk-context that this JNI-only build does
++            // not initialize; the mobile player starts silent for now.
++            audio: if cfg!(target_os = "android") { None } else { super::audio::Audio::start() },
+             sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
+             sound_tick: tick,
+             sound_was_on: false,
+@@ -5128,6 +5150,239 @@ impl Session {
+             );
+         }
+     }
++    // ---- Mobile (JNI, GLSurfaceView) API ---------------------------------
++    //
++    // The Android UI draws its own Material controls and uses a plain
++    // GLSurfaceView. These methods render the scene into the current
++    // framebuffer and expose only plain data, so the egui front end stays
++    // untouched and this code is easy to keep in sync with upstream.
++
++    pub fn mobile_advance(&mut self, seconds: f32) {
++        if !self.playing {
++            return;
++        }
++        let seconds = seconds.clamp(0.0, 0.1);
++        let ticks = f64::from(seconds) / f64::from(self.recording.tick_interval);
++        self.tick += ticks * f64::from(SPEEDS[self.speed_index]);
++        let last = f64::from(self.recording.last_tick());
++        if self.tick >= last {
++            self.tick = last;
++            self.playing = false;
++        }
++    }
++
++    pub fn mobile_set_tick(&mut self, tick: f64) {
++        self.seek(tick);
++    }
++
++    pub fn mobile_set_playing(&mut self, playing: bool) {
++        self.playing = playing;
++    }
++
++    pub fn mobile_set_speed_index(&mut self, index: usize) {
++        self.speed_index = index.min(SPEEDS.len() - 1);
++    }
++
++    /// `mode` is "first", "third" or "free"; `steam_id` 0 keeps the current player.
++    pub fn mobile_set_camera(&mut self, mode: &str, steam_id: u64) {
++        let slot = if steam_id != 0 {
++            self.recording.slot_of_steam_id(steam_id, self.tick)
++        } else {
++            self.watched_slot()
++                .or(self.recording.recorder_slot)
++                .or_else(|| first_player(&self.recording))
++        };
++        match mode {
++            "free" => {
++                self.camera_mode = CameraMode::Free;
++                self.third_person = false;
++                self.orbit = None;
++            }
++            _ => {
++                if let Some(slot) = slot {
++                    self.camera_mode = CameraMode::Eyes(slot);
++                    self.third_person = mode == "third";
++                    self.orbit = None;
++                }
++            }
++        }
++    }
++
++    /// Drag-to-look: orbit in third person, look around in the free camera.
++    pub fn mobile_look(&mut self, dx: f32, dy: f32) {
++        if self.third_person && matches!(self.camera_mode, CameraMode::Eyes(_)) {
++            let camera = self.camera();
++            let (yaw, pitch) = self.orbit.unwrap_or((camera.yaw, camera.pitch));
++            self.orbit = Some((
++                yaw - dx * LOOK_SENSITIVITY,
++                (pitch + dy * LOOK_SENSITIVITY).clamp(-ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
++            ));
++        } else if matches!(self.camera_mode, CameraMode::Free) {
++            self.free_camera.yaw -= dx * LOOK_SENSITIVITY;
++            self.free_camera.pitch = (self.free_camera.pitch + dy * LOOK_SENSITIVITY).clamp(-89.0, 89.0);
++        }
++    }
++
++    pub fn mobile_zoom(&mut self, factor: f32) {
++        if self.third_person {
++            self.chase_distance = (self.chase_distance * factor).clamp(CHASE_NEAREST, CHASE_FURTHEST);
++        }
++    }
++
++    /// Moves the free camera along its own axes. `forward`/`side`/`up` are
++    /// -1..1, `seconds` is the frame time and `speed` a multiplier chosen by
++    /// the UI, so a joystick can call this every frame.
++    /// Does nothing outside the free camera.
++    pub fn mobile_fly(&mut self, forward: f32, side: f32, up: f32, seconds: f32, speed: f32) {
++        if !matches!(self.camera_mode, CameraMode::Free) {
++            return;
++        }
++        if forward == 0.0 && side == 0.0 && up == 0.0 {
++            return;
++        }
++        let look = forward_from(self.free_camera.pitch, self.free_camera.yaw);
++        let right = look.cross(Vec3::Z).normalize_or_zero();
++        let step = FREE_CAMERA_SPEED * speed.max(0.1) * seconds.clamp(0.0, 0.1);
++        self.free_camera.position += (look * forward + right * side + Vec3::Z * up) * step;
++    }
++
++    /// Draws one frame into the currently bound framebuffer (the GLSurfaceView
++    /// default framebuffer when `target` is None). Must run on the GL thread.
++    pub fn mobile_render(
++        &mut self,
++        gl: &glow::Context,
++        target: Option<glow::Framebuffer>,
++        width: i32,
++        height: i32,
++        seconds: f32,
++    ) -> Result<(), String> {
++        self.mobile_advance(seconds);
++        if width <= 0 || height <= 0 {
++            return Ok(());
++        }
++        let camera = self.camera();
++        let aspect = (width as f32 / height.max(1) as f32).max(0.1);
++        let (view, projection) = self.matrices(&camera, aspect);
++        let view_projection = {
++            let vertical = 2.0 * ((VIEW_MODEL_FOV.to_radians() * 0.5).tan() * 0.75).atan();
++            Mat4::perspective_rh_gl(vertical, aspect, 1.0, 2000.0)
++        };
++        let Scene { shapes, actors, boxes } = self.scene();
++        let view_actors = self.view_model(&camera);
++        // The 3D skybox draws the whole world a second time from a distant
++        // camera. That is a desktop nicety; on a phone it halves the frame rate
++        // for scenery that is barely visible, so Android skips the backdrop.
++        let sky_view = if cfg!(target_os = "android") {
++            None
++        } else {
++            self.sky_camera.map(|sky| {
++                let backdrop_camera = Camera {
++                    eye: sky.origin + camera.eye / sky.scale,
++                    ..camera
++                };
++                self.matrices(&backdrop_camera, aspect).0
++            })
++        };
++        let frame = Frame {
++            view,
++            projection,
++            shapes,
++            actors,
++            view_actors,
++            view_projection,
++            sky_view,
++            movers: self.mover_transforms(),
++            traces: self.traces(&camera),
++            overlay: self.overlay(&camera, &boxes),
++        };
++
++        let Ok(mut renderer) = self.renderer.lock() else {
++            return Err("renderer lock poisoned".to_string());
++        };
++        if renderer.is_none() {
++            let map = self.pending_map.lock().ok().and_then(|mut map| map.take());
++            if let Some(map) = map {
++                match Renderer::new(gl, &map) {
++                    Ok(created) => *renderer = Some(created),
++                    Err(error) => {
++                        if let Ok(mut slot) = self.render_error.lock() {
++                            *slot = Some(error.clone());
++                        }
++                        return Err(error);
++                    }
++                }
++            }
++        }
++        if let Some(renderer) = renderer.as_mut() {
++            renderer.paint(gl, &frame, target, [0, 0, width, height]);
++        }
++        Ok(())
++    }
++
++    /// Plain state for the Kotlin UI. No egui types cross the JNI boundary.
++    pub fn mobile_state_json(&self) -> String {
++        let frame = self.recording.frame_at(self.tick);
++        let mut players = Vec::new();
++        for slot in 0..self.recording.slot_count {
++            let player = self.recording.player(frame, slot);
++            if !player.is_on_a_team() {
++                continue;
++            }
++            players.push(serde_json::json!({
++                "slot": slot,
++                "name": self.recording.name_at(slot, self.tick),
++                "steam_id": self.recording.steam_id_at(slot, self.tick).to_string(),
++                "team": player.team,
++                "class": player.class,
++                "health": player.health,
++                "max_health": player.max_health,
++                "alive": player.is_alive(),
++                "ping": player.ping,
++            }));
++        }
++        let eye_slot = match self.camera_mode {
++            CameraMode::Eyes(slot) => Some(slot),
++            CameraMode::Free => None,
++        };
++        let render_error = self.render_error.lock().ok().and_then(|error| error.clone());
++        // False while the map's GPU resources are still being uploaded; the
++        // Kotlin player keeps its loading panel up until the first frame.
++        let renderer_ready = self.renderer.lock().map(|renderer| renderer.is_some()).unwrap_or(false);
++        serde_json::json!({
++            "tick": self.tick,
++            "first_tick": self.recording.first_tick(),
++            "last_tick": self.recording.last_tick(),
++            "tick_interval": self.recording.tick_interval,
++            "playing": self.playing,
++            "speed": SPEEDS[self.speed_index],
++            "map": self.recording.map.clone(),
++            "server": self.recording.server.clone(),
++            "third_person": self.third_person,
++            "eye_slot": eye_slot,
++            "players": players,
++            "render_error": render_error,
++            "renderer_ready": renderer_ready,
++        })
++        .to_string()
++    }
++
++    /// All detections, as plain JSON. The Kotlin UI draws the marker list.
++    pub fn mobile_markers_json(&self) -> String {
++        let markers: Vec<_> = self
++            .markers
++            .iter()
++            .map(|marker| {
++                serde_json::json!({
++                    "tick": marker.tick,
++                    "label": marker.label,
++                    "steam_id": marker.steam_id.to_string(),
++                    "check": marker.check,
++                    "data": marker.data.clone(),
++                })
++            })
++            .collect();
++        serde_json::Value::Array(markers).to_string()
++    }
+ }
+ 
+ /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
+@@ -5225,6 +5480,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+             }
+         }
+     }
++
+ }
+ 
+ /// How fast each class runs, in units per second.

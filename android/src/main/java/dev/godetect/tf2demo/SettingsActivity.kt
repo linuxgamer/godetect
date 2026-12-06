@@ -2,14 +2,20 @@ package dev.godetect.tf2demo
 
 import android.net.Uri
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.TextViewCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.launch
 
 /**
  * Algorithm settings: enable/disable switches, parameter dialogs, and
@@ -31,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.applyAmoled(this)
         setContentView(R.layout.activity_settings)
 
         findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.settingsToolbar)
@@ -66,9 +73,54 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.exportButton).setOnClickListener {
             exportParams.launch("params.json")
         }
+        findViewById<android.view.View>(R.id.assetsCard).setOnClickListener {
+            startActivity(android.content.Intent(this, AssetsActivity::class.java))
+        }
         findViewById<android.widget.TextView>(R.id.aboutButton).setOnClickListener {
             showAbout()
         }
+        // Buttons created programmatically need auto-sizing so a long label
+        // ("Как в системе", "SteamHistory") is not clipped on narrow screens.
+        listOf(R.id.themeSystem, R.id.themeLight, R.id.themeDark).forEach { id ->
+            findViewById<TextView>(id).let(::enableAutoSize)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshAssetsSummary()
+    }
+
+    /** "Ready · 16 GB" / "Not imported" under the 3D assets entry. */
+    private fun refreshAssetsSummary() {
+        val summary = findViewById<TextView>(R.id.assetsSummary)
+        // sumBytes stats the whole imported set (150+ files, several GB), so
+        // keep it off the UI thread.
+        lifecycleScope.launch {
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (AssetStore.isReady(this@SettingsActivity)) {
+                    getString(
+                        R.string.assets_summary_ready,
+                        formatBytes(AssetStore.sizeBytes(this@SettingsActivity)),
+                    )
+                } else {
+                    getString(R.string.assets_summary_missing)
+                }
+            }
+            summary.text = text
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val units = listOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = -1
+        while (value >= 1024 && unit < units.lastIndex) {
+            value /= 1024
+            unit++
+        }
+        return String.format(java.util.Locale.getDefault(), "%.1f %s", value, units[unit])
     }
 
     /** Version, license summary and upstream credits. */
@@ -81,8 +133,7 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(
                 getString(
                     R.string.about_text,
-                    "https://github.com/Nocrex/demo-analysis",
-                    "https://github.com/eatthefreakingpaper/tf2-demo-player-aio",
+                    "https://github.com/wombo14/tf2-demo-analyser",
                     "https://github.com/demostf/parser",
                 ),
             )
@@ -117,6 +168,16 @@ class SettingsActivity : AppCompatActivity() {
         setupThreads()
         setupMaxSize()
         setupReset()
+
+        val amoled =
+            findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.amoledSwitch)
+        amoled.isChecked = AppearanceStore.isAmoled(this)
+        amoled.isEnabled = AppearanceStore.themeMode(this) != AppearanceStore.MODE_LIGHT
+        amoled.setOnCheckedChangeListener { _, checked ->
+            AppearanceStore.setAmoled(this, checked)
+            (application as AnalyzerApp).applyTheme()
+            recreate()
+        }
     }
 
     /**
@@ -144,13 +205,23 @@ class SettingsActivity : AppCompatActivity() {
             ).apply {
                 id = android.view.View.generateViewId()
                 text = label(option)
+                textSize = 12f
+                isAllCaps = false
+                maxLines = 1
+                minWidth = 0
+                insetTop = 0
+                insetBottom = 0
                 optionById[id] = option
             }
+            enableAutoSize(button)
+            // Weighted so three options always share the row instead of
+            // overflowing the card and getting clipped on narrow screens.
             group.addView(
                 button,
-                android.view.ViewGroup.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f,
                 ),
             )
             if (option == current) group.check(button.id)
@@ -159,6 +230,16 @@ class SettingsActivity : AppCompatActivity() {
             if (!isChecked) return@addOnButtonCheckedListener
             optionById[checkedId]?.let(select)
         }
+    }
+
+    private fun enableAutoSize(view: TextView) {
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            view,
+            9,
+            15,
+            1,
+            TypedValue.COMPLEX_UNIT_SP,
+        )
     }
 
     private fun setupThreads() =
@@ -191,13 +272,30 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupMaxSize() =
-        fillToggleGroup(
-            R.id.maxSizeGroup,
-            SettingsStore.MAX_DEMO_MB_OPTIONS,
-            SettingsStore.maxDemoMbOption(this),
-            label = { if (it == 0) getString(R.string.auto) else "${it}M" },
-        ) { SettingsStore.setMaxDemoMb(this, it) }
+    /** Demo size cap: a single-choice dialog keeps five options readable. */
+    private fun setupMaxSize() {
+        val button = findViewById<Button>(R.id.maxSizeButton)
+        val render = {
+            val mb = SettingsStore.maxDemoMbOption(this)
+            button.text = if (mb == 0) getString(R.string.auto) else "$mb MB"
+        }
+        render()
+        button.setOnClickListener {
+            val options = SettingsStore.MAX_DEMO_MB_OPTIONS
+            val labels = options
+                .map { if (it == 0) getString(R.string.auto) else "$it MB" }
+                .toTypedArray()
+            val current = options.indexOf(SettingsStore.maxDemoMbOption(this)).coerceAtLeast(0)
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.max_demo_size)
+                .setSingleChoiceItems(labels, current) { dialog, which ->
+                    SettingsStore.setMaxDemoMb(this, options[which])
+                    render()
+                    dialog.dismiss()
+                }
+                .show()
+        }
+    }
 
     private fun setupProfileSite() {
         val siteLabels = mapOf(

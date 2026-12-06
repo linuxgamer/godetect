@@ -1,0 +1,995 @@
+package dev.godetect.tf2demo
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.opengl.GLSurfaceView
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.updatePadding
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+
+/**
+ * Full-screen 3D player: a GLSurfaceView for the Rust renderer, with a compact
+ * overlay that hides itself while playing. Tapping the scene toggles it, the
+ * system bars stay hidden, and every menu is a dark Material bottom sheet.
+ */
+class PlayerActivity : AppCompatActivity() {
+
+    private lateinit var root: View
+    private lateinit var surface: GLSurfaceView
+    private lateinit var joystick: PlayerJoystick
+    private lateinit var flyButtons: View
+    private lateinit var flyUp: ImageButton
+    private lateinit var flyDown: ImageButton
+    private lateinit var flySpeedButton: MaterialButton
+    private lateinit var top: View
+    private lateinit var controls: View
+    private lateinit var play: ImageButton
+    private lateinit var time: TextView
+    private lateinit var ticks: TextView
+    private lateinit var seek: SeekBar
+    private lateinit var speedButton: MaterialButton
+    private lateinit var hud: TextView
+    private lateinit var statsButton: ImageButton
+    private lateinit var crosshair: View
+    private lateinit var title: TextView
+    private lateinit var subtitle: TextView
+    private lateinit var banner: TextView
+    private lateinit var loading: View
+    private lateinit var loadingProgress: com.google.android.material.progressindicator.CircularProgressIndicator
+    private lateinit var loadingLabel: TextView
+    private lateinit var error: TextView
+
+    private var demo = ""
+    private var markersJson = "[]"
+    private var tf2Dir = ""
+    private var startTick = -1
+    private var startSteamId = 0L
+
+    private var surfaceWidth = 1
+    private var surfaceHeight = 1
+    private var rendererAttached = false
+    private var updatingSeek = false
+    private var markersLoaded = false
+    private var ready = false
+    private var playing = false
+    private var cameraMode = "first"
+    private var selectedSteamId = 0L
+    private var currentSpeed = 1.0
+
+    private var firstTick = 0
+    private var lastTick = 0
+    private var tickInterval = 0.015f
+    private var currentPlayers: List<PlayerRow> = emptyList()
+    private var markers: List<DetectionMarker> = emptyList()
+
+    private var chromeVisible = true
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private val frameCounter = AtomicLong()
+    private var lastFpsAt = 0L
+    private var lastFpsFrames = 0L
+    private var fps = 0
+    private var currentTick = 0
+
+    private var flyForward = 0f
+    private var flySide = 0f
+    private var flyUpAxis = 0f
+    private var flySpeedIndex = 0
+
+    private val ui = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            refreshUi()
+            ui.postDelayed(this, 200)
+        }
+    }
+    private val hideChrome = Runnable { setChromeVisible(false, autoHide = false) }
+    private val hideBanner = Runnable { banner.visibility = View.GONE }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppearanceStore.applyAmoled(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        setContentView(R.layout.activity_player)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
+
+        root = findViewById(R.id.playerRoot)
+        surface = findViewById(R.id.playerSurface)
+        joystick = findViewById(R.id.playerJoystick)
+        flyButtons = findViewById(R.id.playerFly)
+        flyUp = findViewById(R.id.playerFlyUp)
+        flyDown = findViewById(R.id.playerFlyDown)
+        flySpeedButton = findViewById(R.id.playerFlySpeed)
+        top = findViewById(R.id.playerTop)
+        controls = findViewById(R.id.playerControls)
+        play = findViewById(R.id.playerPlay)
+        time = findViewById(R.id.playerTime)
+        ticks = findViewById(R.id.playerTicks)
+        seek = findViewById(R.id.playerSeek)
+        speedButton = findViewById(R.id.playerSpeed)
+        hud = findViewById(R.id.playerHud)
+        statsButton = findViewById(R.id.playerStats)
+        crosshair = findViewById(R.id.playerCrosshair)
+        title = findViewById(R.id.playerTitle)
+        subtitle = findViewById(R.id.playerSubtitle)
+        banner = findViewById(R.id.playerBanner)
+        loading = findViewById(R.id.playerLoading)
+        loadingProgress = findViewById(R.id.playerLoadingProgress)
+        loadingLabel = findViewById(R.id.playerLoadingLabel)
+        error = findViewById(R.id.playerError)
+
+        demo = intent.getStringExtra(PlayerLauncher.EXTRA_DEMO).orEmpty()
+        tf2Dir = intent.getStringExtra(PlayerLauncher.EXTRA_TF2).orEmpty()
+        startTick = intent.getIntExtra(PlayerLauncher.EXTRA_TICK, -1)
+        startSteamId = intent.getLongExtra(PlayerLauncher.EXTRA_STEAM_ID, 0L)
+        selectedSteamId = startSteamId
+        val markersPath = intent.getStringExtra(PlayerLauncher.EXTRA_MARKERS)
+        markersJson = markersPath?.let { path ->
+            runCatching { File(path).readText() }.getOrNull()
+        } ?: "[]"
+
+        if (demo.isEmpty()) {
+            showFailure(getString(R.string.player_load_failed, "no demo"))
+            return
+        }
+        title.text = File(demo).name
+
+        findViewById<ImageButton>(R.id.playerBack).setOnClickListener { finish() }
+        play.setOnClickListener { togglePlay() }
+        speedButton.setOnClickListener { showSpeedSheet() }
+        findViewById<ImageButton>(R.id.playerCamera).setOnClickListener { showCameraSheet() }
+        findViewById<ImageButton>(R.id.playerPlayers).setOnClickListener { showPlayersSheet() }
+        findViewById<ImageButton>(R.id.playerDetections).setOnClickListener { showDetectionsSheet() }
+
+        hud.visibility = if (SettingsStore.playerHud(this)) View.VISIBLE else View.GONE
+        statsButton.setOnClickListener {
+            val enabled = !SettingsStore.playerHud(this)
+            SettingsStore.setPlayerHud(this, enabled)
+            hud.visibility = if (enabled) View.VISIBLE else View.GONE
+            statsButton.alpha = if (enabled) 1f else 0.45f
+            updateHud()
+        }
+        statsButton.alpha = if (SettingsStore.playerHud(this)) 1f else 0.45f
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            // The back-swipe areas are not part of systemBars; on a phone held
+            // sideways they sit along one screen edge, which is why one side
+            // used to look inset and the other did not.
+            val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
+            val left = maxOf(bars.left, gestures.left) + dp(8)
+            val right = maxOf(bars.right, gestures.right) + dp(8)
+            val bottom = maxOf(bars.bottom, gestures.bottom)
+            top.updatePadding(
+                top = bars.top,
+                left = left,
+                right = right,
+            )
+            controls.updatePadding(
+                bottom = bottom + dp(6),
+                left = left,
+                right = right,
+            )
+            (flyButtons.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                bottomMargin = dp(150) + bottom
+                leftMargin = dp(160) + left
+            }
+            (joystick.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                bottomMargin = dp(150) + bottom
+                leftMargin = dp(18) + left
+            }
+            (hud.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                topMargin = bars.top + dp(60)
+                rightMargin = right + dp(4)
+            }
+            view.requestLayout()
+            insets
+        }
+
+        joystick.onMove = { forward, side ->
+            flyForward = forward
+            flySide = side
+            pushFly()
+        }
+        bindFlyButton(flyUp, 1f)
+        bindFlyButton(flyDown, -1f)
+        updateFlySpeedLabel()
+        flySpeedButton.setOnClickListener {
+            flySpeedIndex = (flySpeedIndex + 1) % FLY_SPEEDS.size
+            updateFlySpeedLabel()
+            pushFly()
+        }
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser || updatingSeek) return
+                surface.queueEvent { PlayerBridge.nativeSetTick((firstTick + progress).toDouble()) }
+                setChromeVisible(true)
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) = setChromeVisible(true)
+
+            override fun onStopTrackingTouch(bar: SeekBar) = scheduleHide()
+        })
+
+        val scale = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val factor = (1.0f / detector.scaleFactor).coerceIn(0.8f, 1.25f)
+                    surface.queueEvent { PlayerBridge.nativeZoom(factor) }
+                    return true
+                }
+            },
+        )
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        surface.setOnTouchListener { _, event ->
+            scale.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                    downX = event.x
+                    downY = event.y
+                    downAt = System.currentTimeMillis()
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (!scale.isInProgress) {
+                        val dx = event.x - lastX
+                        val dy = event.y - lastY
+                        if (dx != 0f || dy != 0f) {
+                            surface.queueEvent { PlayerBridge.nativeLook(dx, dy) }
+                        }
+                    }
+                    lastX = event.x
+                    lastY = event.y
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val moved = Math.hypot(
+                        (event.x - downX).toDouble(),
+                        (event.y - downY).toDouble(),
+                    )
+                    val quick = System.currentTimeMillis() - downAt < 300
+                    if (moved < touchSlop && quick && !scale.isInProgress) {
+                        setChromeVisible(!chromeVisible)
+                    }
+                }
+            }
+            true
+        }
+
+        surface.setEGLContextClientVersion(3)
+        surface.setEGLConfigChooser(8, 8, 8, 0, 24, 0)
+        surface.setPreserveEGLContextOnPause(true)
+        surface.setRenderer(object : GLSurfaceView.Renderer {
+            override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+                if (!PlayerBridge.nativeInitGl()) {
+                    runOnUiThread { showFailure(getString(R.string.player_gl_missing)) }
+                    return
+                }
+                PlayerBridge.nativeOpen(demo, tf2Dir, markersJson, startTick, startSteamId)
+            }
+
+            override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+                surfaceWidth = width.coerceAtLeast(1)
+                surfaceHeight = height.coerceAtLeast(1)
+            }
+
+            override fun onDrawFrame(gl: GL10?) {
+                PlayerBridge.nativePoll()
+                PlayerBridge.nativeRender(surfaceWidth, surfaceHeight)
+                frameCounter.incrementAndGet()
+            }
+        })
+        surface.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        rendererAttached = true
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun hideSystemBars() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Without a renderer GLSurfaceView has no GL thread, and onResume would
+        // throw (this happens if the activity was opened without a demo).
+        if (rendererAttached) surface.onResume()
+        ui.post(refresh)
+    }
+
+    override fun onPause() {
+        ui.removeCallbacks(refresh)
+        if (rendererAttached) surface.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
+        runCatching { surface.queueEvent { PlayerBridge.nativeDestroy() } }
+        super.onDestroy()
+    }
+
+    private fun bindFlyButton(button: ImageButton, direction: Float) {
+        button.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.isPressed = true
+                    flyUpAxis = direction
+                    pushFly()
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    flyUpAxis = 0f
+                    pushFly()
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun updateFlySpeedLabel() {
+        val speed = FLY_SPEEDS[flySpeedIndex]
+        flySpeedButton.text = if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
+    }
+
+    private fun updateFrameRate() {
+        val now = SystemClock.elapsedRealtime()
+        val frames = frameCounter.get()
+        if (lastFpsAt == 0L) {
+            lastFpsAt = now
+            lastFpsFrames = frames
+            return
+        }
+        val delta = now - lastFpsAt
+        if (delta >= 500) {
+            fps = ((frames - lastFpsFrames) * 1000 / delta).toInt()
+            lastFpsAt = now
+            lastFpsFrames = frames
+        }
+    }
+
+    /** FPS, tick and playback time; kept on screen while the chrome is hidden. */
+    private fun updateHud() {
+        if (hud.visibility != View.VISIBLE) return
+        val elapsed = (currentTick - firstTick).coerceAtLeast(0).toDouble()
+        val total = (lastTick - firstTick).coerceAtLeast(1).toDouble()
+        hud.text = buildString {
+            append(fps)
+            append(" FPS\n")
+            append(getString(R.string.player_ticks, currentTick, lastTick))
+            append('\n')
+            append(getString(R.string.player_time, format(elapsed), format(total)))
+        }
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun copySteamId(steamId: Long) {
+        copyToClipboard("SteamID", steamId.toString())
+    }
+
+    private fun profileUrl(steamId: Long): String? = when (AppearanceStore.profileSite(this)) {
+        AppearanceStore.SITE_STEAM -> "https://steamcommunity.com/profiles/$steamId"
+        AppearanceStore.SITE_STEAMHISTORY -> "https://steamhistory.net/id/$steamId"
+        AppearanceStore.SITE_SHADEFALL -> "https://shadefall.net/archive/$steamId"
+        else -> null
+    }
+
+    private fun openProfile(steamId: Long) {
+        val url = profileUrl(steamId) ?: return
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun pushFly() {
+        // The stick is only meaningful in the free camera; the joystick also
+        // reports zero when it is hidden, which must not reach the player.
+        if (cameraMode != "free") return
+        val forward = flyForward
+        val side = flySide
+        val up = flyUpAxis
+        val speed = FLY_SPEEDS[flySpeedIndex]
+        surface.queueEvent { PlayerBridge.nativeSetFly(forward, side, up, speed) }
+    }
+
+    private fun togglePlay() {
+        playing = !playing
+        surface.queueEvent { PlayerBridge.nativeSetPlaying(playing) }
+        updatePlayButton()
+        setChromeVisible(true)
+    }
+
+    private fun updatePlayButton() {
+        play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        play.contentDescription =
+            getString(if (playing) R.string.player_pause else R.string.player_play)
+        if (playing) scheduleHide() else ui.removeCallbacks(hideChrome)
+    }
+
+    private fun setChromeVisible(visible: Boolean, autoHide: Boolean = true) {
+        if (chromeVisible == visible) {
+            if (visible && autoHide) scheduleHide()
+            return
+        }
+        chromeVisible = visible
+        ui.removeCallbacks(hideChrome)
+        listOf(top, controls).forEach { bar ->
+            bar.animate().cancel()
+            if (visible) {
+                bar.visibility = View.VISIBLE
+                bar.animate().alpha(1f).translationY(0f).setDuration(160).start()
+            } else {
+                val offset = if (bar === top) -bar.height.toFloat() else bar.height.toFloat()
+                bar.animate()
+                    .alpha(0f)
+                    .translationY(offset)
+                    .setDuration(160)
+                    .withEndAction { if (!chromeVisible) bar.visibility = View.INVISIBLE }
+                    .start()
+            }
+        }
+        if (visible && autoHide) scheduleHide()
+    }
+
+    private fun scheduleHide() {
+        ui.removeCallbacks(hideChrome)
+        if (playing && chromeVisible) ui.postDelayed(hideChrome, CHROME_HIDE_MS)
+    }
+
+    private fun showFailure(message: String) {
+        loading.visibility = View.GONE
+        error.visibility = View.VISIBLE
+        error.tag = "fatal"
+        error.text = message
+        crosshair.visibility = View.GONE
+        setChromeVisible(false, autoHide = false)
+    }
+
+    private fun refreshUi() {
+        updateFrameRate()
+        updateHud()
+        val raw = runCatching { PlayerBridge.nativeSnapshot() }.getOrNull().orEmpty()
+        if (raw.isEmpty()) return
+        val snapshot = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        when (snapshot.optString("status")) {
+            "loading" -> {
+                loading.visibility = View.VISIBLE
+                error.visibility = View.GONE
+                crosshair.visibility = View.GONE
+                val percent = (snapshot.optDouble("progress", 0.0) * 100).toInt()
+                val label = snapshot.optString("label")
+                loadingProgress.isIndeterminate = percent <= 0
+                if (percent > 0) loadingProgress.progress = percent
+                loadingLabel.text = if (percent > 0) "$label $percent%" else label
+            }
+
+            "failed" -> {
+                loading.visibility = View.GONE
+                showFailure(snapshot.optString("error"))
+            }
+
+            "ready" -> {
+                val state = snapshot.optJSONObject("state") ?: return
+                // The demo is parsed before the map's GPU resources are
+                // uploaded; until the first frame is painted the screen is
+                // black, so keep the loading panel up instead of flashing it.
+                val rendererReady = state.optBoolean("renderer_ready", true)
+                if (!rendererReady) {
+                    loading.visibility = View.VISIBLE
+                    loadingProgress.isIndeterminate = true
+                    loadingLabel.text = getString(R.string.player_preparing_map)
+                    applyState(state)
+                    return
+                }
+                loading.visibility = View.GONE
+                error.visibility = View.GONE
+                if (!ready) {
+                    ready = true
+                    setChromeVisible(true)
+                }
+                crosshair.visibility = if (cameraMode == "free") View.GONE else View.VISIBLE
+                applyState(state)
+                if (!markersLoaded) {
+                    markersLoaded = true
+                    surface.queueEvent {
+                        val json = PlayerBridge.nativeMarkers()
+                        runOnUiThread { markers = parseMarkers(json) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyState(state: JSONObject) {
+        firstTick = state.optInt("first_tick")
+        lastTick = state.optInt("last_tick")
+        val tick = state.optDouble("tick", firstTick.toDouble())
+        tickInterval = state.optDouble("tick_interval", 0.015).toFloat()
+
+        val span = (lastTick - firstTick).coerceAtLeast(1)
+        updatingSeek = true
+        seek.max = span
+        seek.progress = (tick.toInt() - firstTick).coerceIn(0, span)
+        updatingSeek = false
+        currentTick = tick.toInt()
+        time.text = getString(
+            R.string.player_time,
+            format(tick - firstTick),
+            format((lastTick - firstTick).toDouble()),
+        )
+        ticks.text = getString(R.string.player_ticks, currentTick, lastTick)
+
+        val nowPlaying = state.optBoolean("playing")
+        if (nowPlaying != playing) {
+            playing = nowPlaying
+            updatePlayButton()
+            if (playing) scheduleHide() else setChromeVisible(true)
+        }
+
+        currentSpeed = state.optDouble("speed", 1.0)
+        speedButton.text = formatSpeed(currentSpeed)
+
+        val map = state.optString("map")
+        subtitle.text = map
+        subtitle.visibility = if (map.isBlank()) View.GONE else View.VISIBLE
+
+        val players = state.optJSONArray("players") ?: JSONArray()
+        currentPlayers = buildList {
+            for (i in 0 until players.length()) {
+                val player = players.optJSONObject(i) ?: continue
+                add(
+                    PlayerRow(
+                        slot = player.optInt("slot"),
+                        name = player.optString("name"),
+                        steamId = player.optString("steam_id").toLongOrNull() ?: 0L,
+                        team = player.optInt("team"),
+                        classId = player.optInt("class"),
+                        health = player.optInt("health"),
+                        alive = player.optBoolean("alive"),
+                    )
+                )
+            }
+        }
+        val eyeSlot = state.optInt("eye_slot", -1)
+        if (eyeSlot >= 0) {
+            currentPlayers.firstOrNull { it.slot == eyeSlot }?.let { selectedSteamId = it.steamId }
+        }
+
+        val renderError = state.optString("render_error")
+        if (renderError.isNotBlank() && renderError != "null") {
+            error.visibility = View.VISIBLE
+            error.text = renderError
+        } else if (error.visibility == View.VISIBLE && error.tag != "fatal") {
+            error.visibility = View.GONE
+        }
+    }
+
+    // ---------------------------------------------------------------- sheets
+
+    private fun showSheet(
+        titleRes: Int,
+        subtitle: String? = null,
+        build: (LinearLayout, BottomSheetDialog) -> Unit,
+    ): BottomSheetDialog {
+        ui.removeCallbacks(hideChrome)
+        val dialog = BottomSheetDialog(this)
+        val content = layoutInflater.inflate(R.layout.sheet_container, null)
+        content.findViewById<TextView>(R.id.sheetTitle).setText(titleRes)
+        val subtitleView = content.findViewById<TextView>(R.id.sheetSubtitle)
+        if (subtitle.isNullOrBlank()) {
+            subtitleView.visibility = View.GONE
+        } else {
+            subtitleView.text = subtitle
+            subtitleView.visibility = View.VISIBLE
+        }
+        build(content.findViewById(R.id.sheetContent), dialog)
+        dialog.setContentView(content)
+        dialog.setOnShowListener {
+            dialog.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                WindowCompat.setDecorFitsSystemWindows(this, false)
+                WindowInsetsControllerCompat(this, decorView).apply {
+                    systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+            val sheet = dialog.findViewById<View>(
+                com.google.android.material.R.id.design_bottom_sheet,
+            )
+            sheet?.setBackgroundColor(Color.TRANSPARENT)
+            // Open fully instead of at the peek height: the lists are short and
+            // having to drag every sheet up was the main complaint about them.
+            // The state change is posted because the first layout pass has not
+            // happened yet inside onShow, and without it the sheet stays at peek.
+            sheet?.let { view ->
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(view)
+                behavior.isFitToContents = true
+                behavior.skipCollapsed = true
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                view.post {
+                    behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        dialog.setOnDismissListener { scheduleHide() }
+        dialog.show()
+        return dialog
+    }
+
+    private fun addRow(
+        content: LinearLayout,
+        title: String,
+        detail: String?,
+        checked: Boolean,
+        onLongClick: (() -> Unit)? = null,
+        action: (() -> Unit)? = null,
+        onClick: (() -> Unit)? = null,
+    ) {
+        val row = layoutInflater.inflate(R.layout.sheet_row, content, false)
+        row.findViewById<TextView>(R.id.rowTitle).text = title
+        val detailView = row.findViewById<TextView>(R.id.rowDetail)
+        if (detail.isNullOrEmpty()) {
+            detailView.visibility = View.GONE
+        } else {
+            detailView.text = detail
+            detailView.visibility = View.VISIBLE
+        }
+        row.findViewById<ImageView>(R.id.rowCheck).visibility =
+            if (checked) View.VISIBLE else View.GONE
+        val actionView = row.findViewById<ImageButton>(R.id.rowAction)
+        if (action != null) {
+            actionView.visibility = View.VISIBLE
+            actionView.setOnClickListener { action() }
+        } else {
+            actionView.visibility = View.GONE
+        }
+        if (onLongClick != null) {
+            row.isLongClickable = true
+            row.setOnLongClickListener {
+                onLongClick()
+                true
+            }
+        }
+        if (onClick != null) {
+            row.isClickable = true
+            row.isFocusable = true
+            row.setOnClickListener { onClick() }
+        }
+        content.addView(row)
+    }
+
+    private fun sheetButton(text: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle,
+        ).apply {
+            this.text = text
+            minWidth = 0
+            setOnClickListener { onClick() }
+        }
+
+    private fun showSpeedSheet() {
+        val current = SPEEDS.indexOfFirst { Math.abs(it - currentSpeed) < 0.01 }
+        showSheet(R.string.player_speed_title) { content, dialog ->
+            SPEEDS.forEachIndexed { index, value ->
+                addRow(
+                    content,
+                    formatSpeed(value),
+                    null,
+                    index == current,
+                ) {
+                    surface.queueEvent { PlayerBridge.nativeSetSpeed(index) }
+                    currentSpeed = value
+                    speedButton.text = formatSpeed(value)
+                    setChromeVisible(true)
+                    dialog.dismiss()
+                }
+            }
+        }
+    }
+
+    private fun showCameraSheet() {
+        val options = listOf(
+            "first" to R.string.player_first_person,
+            "third" to R.string.player_third_person,
+            "free" to R.string.player_free_camera,
+        )
+        showSheet(R.string.player_camera_title) { content, dialog ->
+            options.forEach { (mode, labelRes) ->
+                addRow(
+                    content,
+                    getString(labelRes),
+                    if (mode == "free") getString(R.string.player_freecam_hint) else null,
+                    mode == cameraMode,
+                ) {
+                    applyCamera(mode)
+                    dialog.dismiss()
+                }
+            }
+        }
+    }
+
+    private fun applyCamera(mode: String) {
+        cameraMode = mode
+        surface.queueEvent {
+            PlayerBridge.nativeSetCamera(mode, if (mode == "free") 0L else selectedSteamId)
+        }
+        val free = mode == "free"
+        joystick.visibility = if (free) View.VISIBLE else View.GONE
+        flyButtons.visibility = if (free) View.VISIBLE else View.GONE
+        crosshair.visibility = if (free || !ready) View.GONE else View.VISIBLE
+        if (!free) {
+            flyForward = 0f
+            flySide = 0f
+            flyUpAxis = 0f
+            joystick.reset()
+        } else {
+            flyForward = 0f
+            flySide = 0f
+        }
+        setChromeVisible(true)
+    }
+
+    private fun showPlayersSheet() {
+        showSheet(R.string.player_players_title) { content, dialog ->
+            if (currentPlayers.isEmpty()) {
+                addRow(content, getString(R.string.player_no_players), null, false)
+                return@showSheet
+            }
+            currentPlayers
+                .sortedWith(compareByDescending<PlayerRow> { it.alive }.thenBy { it.slot })
+                .forEach { player ->
+                    val team = when (player.team) {
+                        2 -> getString(R.string.team_red)
+                        3 -> getString(R.string.team_blue)
+                        else -> getString(R.string.team_spectator)
+                    }
+                    val health = if (player.alive) {
+                        getString(R.string.player_hp, player.health)
+                    } else {
+                        getString(R.string.player_dead)
+                    }
+                    val detail = "$team · ${className(player.classId)} · $health · ${player.steamId}"
+                    addRow(
+                        content,
+                        player.name.ifBlank { "#${player.slot}" },
+                        detail,
+                        player.steamId == selectedSteamId && cameraMode != "free",
+                        onLongClick = { copySteamId(player.steamId) },
+                        action = { openProfile(player.steamId) },
+                    ) {
+                        selectedSteamId = player.steamId
+                        applyCamera(if (cameraMode == "third") "third" else "first")
+                        dialog.dismiss()
+                    }
+                }
+        }
+    }
+
+    private fun showDetectionsSheet() {
+        showSheet(R.string.player_detections_title) { content, dialog ->
+            if (markers.isEmpty()) {
+                val hint = TextView(this).apply {
+                    text = getString(R.string.player_analyse_hint)
+                    setTextColor(
+                        androidx.core.content.ContextCompat.getColor(
+                            this@PlayerActivity,
+                            R.color.player_on_panel_secondary,
+                        )
+                    )
+                    textSize = 13f
+                    setPadding(dp(20), dp(6), dp(20), dp(14))
+                }
+                content.addView(hint)
+                val analyse = sheetButton(getString(R.string.player_analyse)) {
+                    dialog.dismiss()
+                    analyseDemo()
+                }
+                content.addView(analyse, rowParams(bottom = 10))
+                val close = sheetButton(getString(R.string.player_close)) { dialog.dismiss() }
+                content.addView(close, rowParams(bottom = 4))
+                return@showSheet
+            }
+            markers.sortedBy { it.tick }.forEachIndexed { index, marker ->
+                val tickLabel = format(marker.tick.toDouble())
+                val nick = markerNick(marker)
+                val check = marker.check
+                    .let { if (nick.isNotEmpty() && it.startsWith(nick, ignoreCase = true)) it.substring(nick.length) else it }
+                    .trimStart(':', ' ', '·')
+                    .ifBlank { "?" }
+                val title = "#${index + 1}  ·  $tickLabel  ·  $check"
+                val detail = "$nick  ·  tick ${marker.tick}"
+                addRow(content, title, detail, false) {
+                    jumpToMarker(marker)
+                    dialog.dismiss()
+                }
+            }
+        }
+    }
+
+    private fun rowParams(bottom: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(46),
+        ).apply {
+            setMargins(dp(20), 0, dp(20), dp(bottom))
+        }
+
+    /** The player name for a detection: live roster first, then the marker label. */
+    private fun markerNick(marker: DetectionMarker): String {
+        currentPlayers.firstOrNull { it.steamId == marker.steamId && it.name.isNotBlank() }
+            ?.let { return it.name }
+        val raw = marker.label.trim()
+        // The analyzer stores markers as "<nick>: <check>".
+        val prefix = raw.substringBefore(": ")
+        return if (prefix.isNotEmpty() && prefix != raw) prefix else raw.ifBlank { "SteamID ${marker.steamId}" }
+    }
+
+    private fun jumpToMarker(marker: DetectionMarker) {
+        selectedSteamId = marker.steamId
+        cameraMode = "first"
+        joystick.visibility = View.GONE
+        flyButtons.visibility = View.GONE
+        flyForward = 0f
+        flySide = 0f
+        flyUpAxis = 0f
+        val lead = (3.0f / tickInterval.coerceAtLeast(0.001f)).toInt()
+        val tick = (marker.tick - lead).coerceAtLeast(firstTick)
+        surface.queueEvent {
+            PlayerBridge.nativeSetTick(tick.toDouble())
+            PlayerBridge.nativeSetPlaying(false)
+            PlayerBridge.nativeSetCamera("first", marker.steamId)
+        }
+        playing = false
+        updatePlayButton()
+        banner.text = getString(R.string.player_banner, marker.check, markerNick(marker))
+        banner.visibility = View.VISIBLE
+        ui.removeCallbacks(hideBanner)
+        ui.postDelayed(hideBanner, 4000)
+    }
+
+    /** Hands the already-copied demo back to the analysis screen. */
+    private fun analyseDemo() {
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_ANALYSE_PATH, demo)
+            }
+        )
+        finish()
+    }
+
+    // ------------------------------------------------------------------ data
+
+    private fun format(ticks: Double): String {
+        val seconds = (ticks * tickInterval).toInt().coerceAtLeast(0)
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
+    private fun formatSpeed(value: Double): String {
+        val text = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+        return "${text}x"
+    }
+
+    private fun className(id: Int): String = when (id) {
+        1 -> getString(R.string.class_scout)
+        2 -> getString(R.string.class_sniper)
+        3 -> getString(R.string.class_soldier)
+        4 -> getString(R.string.class_demoman)
+        5 -> getString(R.string.class_medic)
+        6 -> getString(R.string.class_heavy)
+        7 -> getString(R.string.class_pyro)
+        8 -> getString(R.string.class_spy)
+        9 -> getString(R.string.class_engineer)
+        else -> "?"
+    }
+
+    private fun parseMarkers(raw: String): List<DetectionMarker> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val marker = array.optJSONObject(i) ?: continue
+                add(
+                    DetectionMarker(
+                        tick = marker.optInt("tick"),
+                        label = marker.optString("label"),
+                        steamId = marker.optString("steam_id").toLongOrNull()
+                            ?: marker.optLong("steam_id"),
+                        check = marker.optString("check"),
+                    )
+                )
+            }
+        }
+    }
+
+    private data class PlayerRow(
+        val slot: Int,
+        val name: String,
+        val steamId: Long,
+        val team: Int,
+        val classId: Int,
+        val health: Int,
+        val alive: Boolean,
+    )
+
+    private data class DetectionMarker(
+        val tick: Int,
+        val label: String,
+        val steamId: Long,
+        val check: String,
+    )
+
+    companion object {
+        private const val CHROME_HIDE_MS = 4000L
+        private val SPEEDS = listOf(0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+        private val FLY_SPEEDS = listOf(0.25f, 0.5f, 1f, 2f, 4f)
+    }
+}

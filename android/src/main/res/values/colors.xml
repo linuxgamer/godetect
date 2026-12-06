@@ -5,4 +5,15 @@
     <color name="panel_background">#F4F4F4</color>
     <color name="detail_background">#E4E4E4</color>
     <color name="ic_launcher_background">#FFFFFF</color>
+
+    <!-- 3D player chrome: follows the app theme instead of always being black. -->
+    <color name="player_panel">#F2FFFFFF</color>
+    <color name="player_on_panel">#FF1B1B1F</color>
+    <color name="player_on_panel_secondary">#99000000</color>
+    <color name="player_chip">#1A000000</color>
+    <color name="player_scrim_start">#E6F7F7F7</color>
+    <color name="player_bar">#F2F7F7F7</color>
+    <color name="player_sheet">#FFF7F7F7</color>
+    <color name="player_handle">#33000000</color>
+    <color name="player_banner">#FF8A4B00</color>
 </resources>

@@ -70,7 +70,7 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
             outcome.fold(
                 onSuccess = { json -> _phase.value = Phase.Done(json) },
                 onFailure = { e ->
-                    val cancelled = e.message?.contains("cancelled by user") == true
+                    val cancelled = e.message?.contains("cancelled", ignoreCase = true) == true
                     _phase.value = Phase.Failed(e.message ?: "unknown error", cancelled)
                 },
             )

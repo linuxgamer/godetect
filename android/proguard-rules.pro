@@ -1,6 +1,10 @@
-# JNI: the Rust library looks these methods up by symbol name; renaming
-# them breaks every native call.
--keepclasseswithmembernames class com.tf2demo.analyzer.DemoAnalysis {
+# JNI: the Rust library looks these classes/methods up by symbol name; R8
+# renaming either breaks every native call. The class names matter, not just
+# the method names.
+-keepclasseswithmembernames class dev.godetect.tf2demo.DemoAnalysis {
+    native <methods>;
+}
+-keepclasseswithmembernames class dev.godetect.tf2demo.PlayerBridge {
     native <methods>;
 }
 
