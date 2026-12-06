@@ -120,6 +120,12 @@
     <string name="visual_time">Time counter</string>
     <string name="visual_tf2hud">Spectated player HUD</string>
     <string name="visual_esp">Player nameplates</string>
+    <string name="visual_esp_names">Names</string>
+    <string name="visual_esp_class">Class</string>
+    <string name="visual_esp_health">Health text</string>
+    <string name="visual_esp_bar">Health bar</string>
+    <string name="visual_esp_uber">Uber charge</string>
+    <string name="visual_esp_weapon">Weapon</string>
     <string name="visual_killfeed">Kill feed</string>
     <string name="visual_chat">Chat</string>
     <string name="visual_glow">Glow outlines</string>

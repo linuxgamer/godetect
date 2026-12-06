@@ -120,6 +120,12 @@
     <string name="visual_time">Счётчик времени</string>
     <string name="visual_tf2hud">HUD наблюдаемого игрока</string>
     <string name="visual_esp">Никнеймы игроков</string>
+    <string name="visual_esp_names">Ники</string>
+    <string name="visual_esp_class">Класс</string>
+    <string name="visual_esp_health">Текст HP</string>
+    <string name="visual_esp_bar">Полоса HP</string>
+    <string name="visual_esp_uber">Убер-заряд</string>
+    <string name="visual_esp_weapon">Оружие</string>
     <string name="visual_killfeed">Лента убийств</string>
     <string name="visual_chat">Чат</string>
     <string name="visual_glow">Подсветка игроков</string>

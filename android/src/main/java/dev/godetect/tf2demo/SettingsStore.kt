@@ -86,6 +86,30 @@ object SettingsStore {
     fun setEsp(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("esp", enabled).apply()
 
+    private fun espPart(context: Context, key: String): Boolean =
+        prefs(context).getBoolean("esp_$key", true)
+
+    private fun setEspPart(context: Context, key: String, enabled: Boolean) =
+        prefs(context).edit().putBoolean("esp_$key", enabled).apply()
+
+    fun espNames(context: Context) = espPart(context, "names")
+    fun setEspNames(context: Context, enabled: Boolean) = setEspPart(context, "names", enabled)
+
+    fun espClass(context: Context) = espPart(context, "class")
+    fun setEspClass(context: Context, enabled: Boolean) = setEspPart(context, "class", enabled)
+
+    fun espHealth(context: Context) = espPart(context, "health")
+    fun setEspHealth(context: Context, enabled: Boolean) = setEspPart(context, "health", enabled)
+
+    fun espHealthBar(context: Context) = espPart(context, "bar")
+    fun setEspHealthBar(context: Context, enabled: Boolean) = setEspPart(context, "bar", enabled)
+
+    fun espUber(context: Context) = espPart(context, "uber")
+    fun setEspUber(context: Context, enabled: Boolean) = setEspPart(context, "uber", enabled)
+
+    fun espWeapon(context: Context) = espPart(context, "weapon")
+    fun setEspWeapon(context: Context, enabled: Boolean) = setEspPart(context, "weapon", enabled)
+
     fun killFeed(context: Context): Boolean = prefs(context).getBoolean("kill_feed", true)
     fun setKillFeed(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("kill_feed", enabled).apply()

@@ -114,6 +114,7 @@ class PlayerActivity : AppCompatActivity() {
     private var espLabels: List<EspOverlayView.Label> = emptyList()
     private var killFeedText = ""
     private var chatText = ""
+    private var sheetOpen = false
 
     private var flyForward = 0f
     private var flySide = 0f
@@ -124,7 +125,7 @@ class PlayerActivity : AppCompatActivity() {
     private val refresh = object : Runnable {
         override fun run() {
             refreshUi()
-            ui.postDelayed(this, 200)
+            ui.postDelayed(this, 50)
         }
     }
     private val hideChrome = Runnable { setChromeVisible(false, autoHide = false) }
@@ -426,7 +427,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateOverlays() {
-        val show = !chromeVisible && ready
+        // While the visuals sheet is open the overlays stay visible so the
+        // switches preview their effect immediately.
+        val show = ready && (!chromeVisible || sheetOpen)
         espView.setLabels(if (show && SettingsStore.esp(this)) espLabels else emptyList())
         killFeed.visibility =
             if (show && SettingsStore.killFeed(this) && killFeedText.isNotEmpty()) View.VISIBLE
@@ -438,28 +441,49 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Builds the in-world nameplates from the projected player positions. */
     private fun updateEspLabels() {
-        // Nearest players first, capped so a full server does not turn the
-        // screen into a wall of text.
+        // Nameplates follow the glow team filter: off, everyone, enemies or
+        // teammates relative to the player being watched.
+        val glow = SettingsStore.glow(this)
+        val viewerTeam = currentPlayers.firstOrNull { it.slot == eyeSlot }?.team ?: 0
         val visible = currentPlayers
-            .filter { it.alive && it.onScreen && it.slot != eyeSlot && it.distance < 3000f }
+            .filter { player ->
+                if (!player.alive || !player.onScreen || player.slot == eyeSlot ||
+                    player.distance >= 3000f
+                ) {
+                    return@filter false
+                }
+                // Glow Off/Everyone show everyone; Enemies/Teammates filter
+                // the nameplates to the watched player's team.
+                when (glow) {
+                    2 -> viewerTeam == 0 || player.team != viewerTeam
+                    3 -> viewerTeam != 0 && player.team == viewerTeam
+                    else -> true
+                }
+            }
             .sortedBy { it.distance }
             .take(12)
+        val names = SettingsStore.espNames(this)
+        val showClass = SettingsStore.espClass(this)
+        val showHealth = SettingsStore.espHealth(this)
+        val showUber = SettingsStore.espUber(this)
+        val showWeapon = SettingsStore.espWeapon(this)
+        val showBar = SettingsStore.espHealthBar(this)
         espLabels = visible.map { player ->
-            val info = buildString {
-                append(className(player.classId))
-                append(" · ")
-                append(getString(R.string.player_hp, player.health))
-                if (player.charge > 0) append(" · uber ${player.charge}%")
-            }
+            val info = buildList {
+                if (showClass) add(className(player.classId))
+                if (showHealth) add(getString(R.string.player_hp, player.health))
+                if (showUber && player.charge > 0) add("uber ${player.charge}%")
+            }.joinToString(" · ")
             EspOverlayView.Label(
                 x = player.screenX,
                 y = player.screenY,
-                name = player.name.ifBlank { "#${player.slot}" },
+                name = if (names) player.name.ifBlank { "#${player.slot}" } else "",
                 info = info,
-                weapon = player.weapon.takeIf { it.isNotBlank() },
+                weapon = player.weapon.takeIf { showWeapon && it.isNotBlank() },
                 team = player.team,
                 healthFraction =
                     if (player.maxHealth > 0) player.health.toFloat() / player.maxHealth else 0f,
+                showBar = showBar,
             )
         }
         updateOverlays()
@@ -704,8 +728,44 @@ class PlayerActivity : AppCompatActivity() {
                 SettingsStore.esp(this),
             ) { enabled ->
                 SettingsStore.setEsp(this, enabled)
-                updateOverlays()
+                updateEspLabels()
             }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_names),
+                null,
+                SettingsStore.espNames(this),
+            ) { enabled -> SettingsStore.setEspNames(this, enabled); updateEspLabels() }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_class),
+                null,
+                SettingsStore.espClass(this),
+            ) { enabled -> SettingsStore.setEspClass(this, enabled); updateEspLabels() }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_health),
+                null,
+                SettingsStore.espHealth(this),
+            ) { enabled -> SettingsStore.setEspHealth(this, enabled); updateEspLabels() }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_bar),
+                null,
+                SettingsStore.espHealthBar(this),
+            ) { enabled -> SettingsStore.setEspHealthBar(this, enabled); updateEspLabels() }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_uber),
+                null,
+                SettingsStore.espUber(this),
+            ) { enabled -> SettingsStore.setEspUber(this, enabled); updateEspLabels() }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp_weapon),
+                null,
+                SettingsStore.espWeapon(this),
+            ) { enabled -> SettingsStore.setEspWeapon(this, enabled); updateEspLabels() }
             addSwitchRow(
                 content,
                 getString(R.string.visual_killfeed),
@@ -979,6 +1039,8 @@ class PlayerActivity : AppCompatActivity() {
         build(content.findViewById(R.id.sheetContent), dialog)
         dialog.setContentView(content)
         dialog.setOnShowListener {
+            sheetOpen = true
+            updateOverlays()
             dialog.window?.apply {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 WindowCompat.setDecorFitsSystemWindows(this, false)
@@ -1006,7 +1068,11 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }
-        dialog.setOnDismissListener { scheduleHide() }
+        dialog.setOnDismissListener {
+            sheetOpen = false
+            updateOverlays()
+            scheduleHide()
+        }
         dialog.show()
         return dialog
     }
