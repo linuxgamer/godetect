@@ -327,6 +327,16 @@
                 android:layout_weight="1" />
 
             <ImageButton
+                android:id="@+id/playerRecord"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/clip_record"
+                android:padding="10dp"
+                android:src="@drawable/ic_record"
+                android:tint="@color/player_record" />
+
+            <ImageButton
                 android:id="@+id/playerVisuals"
                 android:layout_width="44dp"
                 android:layout_height="44dp"

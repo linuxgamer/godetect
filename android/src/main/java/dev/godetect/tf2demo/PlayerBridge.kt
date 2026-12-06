@@ -36,5 +36,6 @@ object PlayerBridge {
     external fun nativeSetGlow(mode: String)
 
     external fun nativeSetVoiceChat(enabled: Boolean)
+    external fun nativeSetRenderScale(scale: Float)
     external fun nativeDestroy()
 }

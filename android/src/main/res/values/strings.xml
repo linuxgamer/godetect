@@ -109,7 +109,6 @@
     <string name="player_fly_down">Fly down</string>
     <string name="player_freecam_hint">Joystick: fly · drag: look</string>
     <string name="player_gl_missing">This device does not support OpenGL ES 3.</string>
-    <string name="player_stats_toggle">Show FPS, tick and time</string>
     <string name="player_ticks">%1$d / %2$d ticks</string>
     <string name="team_red">RED</string>
     <string name="team_blue">BLU</string>
@@ -133,6 +132,14 @@
     <string name="visual_killfeed">Kill feed</string>
     <string name="visual_chat">Chat</string>
     <string name="visual_voice">Voice chat</string>
+    <string name="visual_fps_lock">Limit FPS to 60</string>
+    <string name="clip_record">Record clip</string>
+    <string name="clip_stop">Stop recording</string>
+    <string name="clip_share">Share clip</string>
+    <string name="clip_channel">Clip recording</string>
+    <string name="clip_recording">Recording the 3D player</string>
+    <string name="clip_saved">Clip saved</string>
+    <string name="visual_adaptive">Adaptive resolution</string>
     <string name="visual_glow">Glow outlines</string>
     <string name="crosshair_cross">Cross</string>
     <string name="crosshair_dot">Dot</string>

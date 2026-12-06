@@ -32,9 +32,7 @@ android {
         versionCode = 10
         versionName = "2.0"
         ndk {
-            // 64-bit ARM only while the 3D player and its GLES renderer are
-            // being brought up. Add the other ABIs once it is stable.
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
         }
     }
 
@@ -71,7 +69,7 @@ android {
 // Cross-compiles the Rust JNI library into src/main/jniLibs; AGP picks the
 // .so files up from there automatically. Requires cargo-ndk on PATH and
 // ANDROID_NDK_HOME (or ANDROID_HOME/ndk/<version>) pointing at the NDK.
-val cargoTargets = listOf("arm64-v8a")
+val cargoTargets = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 val cargoArgs = mutableListOf("cargo", "ndk")
 cargoTargets.forEach { cargoArgs += listOf("-t", it) }
 cargoArgs += listOf("--platform", "26", "-o", layout.projectDirectory.dir("src/main/jniLibs").asFile.absolutePath)
@@ -83,6 +81,7 @@ tasks.register<Exec>("buildRust") {
     workingDir = rootDir.resolve("rust")
     commandLine = cargoArgs
     environment("ANDROID_HOME", System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: "")
+    System.getenv("RUSTUP_HOME")?.let { environment("RUSTUP_HOME", it) }
     // Optional but a big win: cache rustc invocations across clean build
     // directories and Kotlin-only rebuilds. The wrapper is inherited when
     // installed; no-op when it isn't.

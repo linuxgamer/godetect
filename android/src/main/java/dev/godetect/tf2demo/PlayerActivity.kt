@@ -1,6 +1,8 @@
 package dev.godetect.tf2demo
 
 import android.content.ClipData
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -66,6 +68,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var espView: EspOverlayView
     private lateinit var killFeed: TextView
     private lateinit var reviewBanner: TextView
+    private lateinit var recordButton: ImageButton
+    private var recordIconState = false
     private val audio = PlayerAudio()
     private var audioStarted = false
     private lateinit var chatView: TextView
@@ -111,6 +115,10 @@ class PlayerActivity : AppCompatActivity() {
     private var lastFpsAt = 0L
     private var lastFpsFrames = 0L
     private var fps = 0
+    private var fpsLockEnabled = true
+    private var adaptiveResolution = true
+    private var renderScale = 0.75f
+    private var lastFrameNanos = 0L
     private var currentTick = 0
     private var eyeSlot = -1
     private var hudInsetBottom = 0
@@ -137,6 +145,17 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
     private val hideChrome = Runnable { setChromeVisible(false, autoHide = false) }
+    private val clipPermission = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            val directory = File(getExternalFilesDir(null) ?: filesDir, "clips")
+            val target = File(directory, "clip-${System.currentTimeMillis()}.mp4")
+            ClipRecorder.start(this, result.resultCode, data, target)
+        }
+    }
+
     private val hideBanner = Runnable { banner.visibility = View.GONE }
     private val hideReviewBanner = Runnable { reviewBanner.visibility = View.GONE }
 
@@ -174,6 +193,7 @@ class PlayerActivity : AppCompatActivity() {
         espView = findViewById(R.id.playerEsp)
         killFeed = findViewById(R.id.playerKillFeed)
         reviewBanner = findViewById(R.id.playerReview)
+        recordButton = findViewById(R.id.playerRecord)
         chatView = findViewById(R.id.playerChat)
         title = findViewById(R.id.playerTitle)
         // Keep the two corner panels from growing into the middle of the
@@ -212,6 +232,10 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.playerDetections).setOnClickListener { showDetectionsSheet() }
 
         visualsButton.setOnClickListener { showVisualsSheet() }
+        recordButton.setOnClickListener { toggleClip() }
+        fpsLockEnabled = SettingsStore.fpsLock(this)
+        adaptiveResolution = SettingsStore.adaptiveResolution(this)
+        renderScale = 0.75f
         applyVisualSettings()
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -356,6 +380,20 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onDrawFrame(gl: GL10?) {
+                if (fpsLockEnabled) {
+                    val now = System.nanoTime()
+                    if (lastFrameNanos != 0L) {
+                        val target = 1_000_000_000L / 60
+                        val wait = target - (now - lastFrameNanos)
+                        if (wait > 1_000_000L) {
+                            try {
+                                Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt())
+                            } catch (_: InterruptedException) {
+                            }
+                        }
+                    }
+                    lastFrameNanos = System.nanoTime()
+                }
                 PlayerBridge.nativePoll()
                 PlayerBridge.nativeRender(surfaceWidth, surfaceHeight)
                 frameCounter.incrementAndGet()
@@ -440,6 +478,7 @@ class PlayerActivity : AppCompatActivity() {
             fps = ((frames - lastFpsFrames) * 1000 / delta).toInt()
             lastFpsAt = now
             lastFpsFrames = frames
+            adaptResolution()
         }
     }
 
@@ -823,6 +862,29 @@ class PlayerActivity : AppCompatActivity() {
                 SettingsStore.setVoiceChat(this, enabled)
                 surface.queueEvent { PlayerBridge.nativeSetVoiceChat(enabled) }
             }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_fps_lock),
+                null,
+                SettingsStore.fpsLock(this),
+            ) { enabled ->
+                SettingsStore.setFpsLock(this, enabled)
+                fpsLockEnabled = enabled
+                lastFrameNanos = 0L
+            }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_adaptive),
+                null,
+                SettingsStore.adaptiveResolution(this),
+            ) { enabled ->
+                SettingsStore.setAdaptiveResolution(this, enabled)
+                adaptiveResolution = enabled
+                if (!enabled) {
+                    renderScale = 0.75f
+                    surface.queueEvent { PlayerBridge.nativeSetRenderScale(renderScale) }
+                }
+            }
             addCycleRow(
                 content,
                 getString(R.string.visual_glow),
@@ -875,6 +937,47 @@ class PlayerActivity : AppCompatActivity() {
         surface.queueEvent { PlayerBridge.nativeSetPlaying(playing) }
         updatePlayButton()
         setChromeVisible(true)
+    }
+
+    private fun toggleClip() {
+        if (ClipRecorder.isRecording()) {
+            ClipRecorder.stop(this)
+            ui.postDelayed({
+                ClipRecorder.lastClip()?.let { clip ->
+                    runCatching { ClipRecorder.share(this, clip) }
+                }
+            }, 900)
+        } else {
+            val manager = getSystemService(MediaProjectionManager::class.java) ?: return
+            runCatching { clipPermission.launch(manager.createScreenCaptureIntent()) }
+        }
+    }
+
+    private fun updateRecordIcon() {
+        val recording = ClipRecorder.isRecording()
+        if (recording == recordIconState) return
+        recordIconState = recording
+        recordButton.setImageResource(if (recording) R.drawable.ic_stop else R.drawable.ic_record)
+        recordButton.contentDescription =
+            getString(if (recording) R.string.clip_stop else R.string.clip_record)
+    }
+
+    /**
+     * Lowers the internal resolution when the frame rate drops and raises it
+     * again when there is headroom, so the phone stays near the 60 fps cap
+     * without burning battery on a fixed 0.75 scale.
+     */
+    private fun adaptResolution() {
+        if (!adaptiveResolution) return
+        val low = if (fpsLockEnabled) 52 else 50
+        val high = if (fpsLockEnabled) 59 else 57
+        val next = when {
+            fps in 1 until low && renderScale > 0.5f -> renderScale - 0.05f
+            fps > high && renderScale < 0.75f -> renderScale + 0.05f
+            else -> return
+        }
+        renderScale = next.coerceIn(0.5f, 0.75f)
+        surface.queueEvent { PlayerBridge.nativeSetRenderScale(renderScale) }
     }
 
     private fun updatePlayButton() {
@@ -1019,6 +1122,7 @@ class PlayerActivity : AppCompatActivity() {
             if (playing) scheduleHide() else setChromeVisible(true)
         }
         if (audioStarted) audio.setPlaying(playing)
+        updateRecordIcon()
 
         currentSpeed = state.optDouble("speed", 1.0)
         speedButton.text = formatSpeed(currentSpeed)

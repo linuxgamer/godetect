@@ -21,8 +21,6 @@ object SettingsStore {
     private const val KEY_PARAMS = "params"
     private const val KEY_THREADS = "threads"
     private const val KEY_MAX_DEMO_BYTES = "max_demo_bytes"
-    private const val KEY_PLAYER_HUD = "player_hud"
-
     /** Valid worker counts for `analyse`; each worker re-reads the demo. */
     val THREAD_OPTIONS = listOf(1, 2, 4)
 
@@ -40,15 +38,6 @@ object SettingsStore {
             .edit().putInt(KEY_THREADS, threads).apply()
     }
 
-    /** 3D player FPS/tick/time counters; on by default. */
-    fun playerHud(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_PLAYER_HUD, true)
-
-    fun setPlayerHud(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_PLAYER_HUD, enabled).apply()
-    }
 
     // ---- 3D player visuals ------------------------------------------------
 
@@ -115,6 +104,15 @@ object SettingsStore {
         prefs(context).edit().putBoolean("kill_feed", enabled).apply()
 
     fun chatOverlay(context: Context): Boolean = prefs(context).getBoolean("chat_overlay", true)
+
+    fun fpsLock(context: Context): Boolean = prefs(context).getBoolean("fps_lock", true)
+    fun setFpsLock(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("fps_lock", enabled).apply()
+
+    fun adaptiveResolution(context: Context): Boolean =
+        prefs(context).getBoolean("adaptive_resolution", true)
+    fun setAdaptiveResolution(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("adaptive_resolution", enabled).apply()
 
     fun voiceChat(context: Context): Boolean = prefs(context).getBoolean("voice_chat", true)
     fun setVoiceChat(context: Context, enabled: Boolean) =

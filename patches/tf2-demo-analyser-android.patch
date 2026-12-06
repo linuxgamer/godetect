@@ -196,7 +196,7 @@ index e50cbb7..799bd09 100644
  mod tests {
      use super::*;
 diff --git a/src/player/renderer.rs b/src/player/renderer.rs
-index 371be6c..76c936e 100644
+index 371be6c..fe75b27 100644
 --- a/src/player/renderer.rs
 +++ b/src/player/renderer.rs
 @@ -1,7 +1,7 @@
@@ -278,7 +278,17 @@ index 371be6c..76c936e 100644
              width,
              height,
          );
-@@ -821,16 +857,38 @@ impl Renderer {
+@@ -767,6 +803,9 @@ pub struct Renderer {
+     sky: Option<SkyGpu>,
+     sun: Sun,
+     targets: Option<Targets>,
++    /// Internal resolution multiplier; the Android UI can lower it to keep
++    /// the frame rate up on hot phones.
++    render_scale: f32,
+ }
+ 
+ impl Renderer {
+@@ -821,16 +860,38 @@ impl Renderer {
  
              let lightmap = gl.create_texture()?;
              gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
@@ -320,15 +330,32 @@ index 371be6c..76c936e 100644
              );
              for (name, value) in [
                  (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-@@ -1277,19 +1335,26 @@ impl Renderer {
+@@ -1011,10 +1072,16 @@ impl Renderer {
+                 sky,
+                 sun: map.lighting.sun(),
+                 targets: None,
++                render_scale: RENDER_SCALE,
+             })
+         }
+     }
+ 
++    /// 0.5 to 1.0; lower renders fewer pixels and upscales into the window.
++    pub fn set_render_scale(&mut self, scale: f32) {
++        self.render_scale = scale.clamp(0.4, 1.0);
++    }
++
+     fn texture(&self, id: Option<usize>) -> glow::Texture {
+         id.and_then(|id| self.textures.get(id).copied()).unwrap_or(self.white)
+     }
+@@ -1277,19 +1344,26 @@ impl Renderer {
              return;
          }
          unsafe {
 -            let stale = self.targets.as_ref().is_none_or(|t| t.width != width || t.height != height);
 +            // Render at an internal resolution and upscale into the window. The
 +            // viewport and targets use the scaled size, the final blit the window.
-+            let render_width = ((width as f32 * RENDER_SCALE).round() as i32).max(1);
-+            let render_height = ((height as f32 * RENDER_SCALE).round() as i32).max(1);
++            let render_width = ((width as f32 * self.render_scale).round() as i32).max(1);
++            let render_height = ((height as f32 * self.render_scale).round() as i32).max(1);
 +            let stale = self
 +                .targets
 +                .as_ref()
@@ -350,7 +377,7 @@ index 371be6c..76c936e 100644
              gl.color_mask(true, true, true, true);
              gl.depth_mask(true);
              gl.clear_color(0.33, 0.42, 0.5, 1.0);
-@@ -1397,21 +1462,32 @@ impl Renderer {
+@@ -1397,21 +1471,32 @@ impl Renderer {
  
              gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(targets.multisampled));
              gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(targets.resolved));
@@ -416,7 +443,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..7dd9fc8 100644
+index 9e5d0bc..f084a37 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -446,7 +473,7 @@ index 9e5d0bc..7dd9fc8 100644
              }
          }
 +    }
- 
++
 +    /// Label and 0..1 progress while the demo/map is loading.
 +    pub fn loading(&self) -> Option<(String, f32)> {
 +        match &self.state {
@@ -460,14 +487,14 @@ index 9e5d0bc..7dd9fc8 100644
 +            _ => None,
 +        }
 +    }
-+
+ 
 +    /// Shows the player. Returns false once the user has closed it.
 +    pub fn show(&mut self, ctx: &egui::Context) -> bool {
 +        self.poll();
          match &mut self.state {
              State::Loading(loading) => {
                  let (label, share) = loading
-@@ -1479,6 +1499,10 @@ pub struct Session {
+@@ -1479,6 +1499,12 @@ pub struct Session {
      pending_map: Arc<Mutex<Option<MapData>>>,
      renderer: Arc<Mutex<Option<Renderer>>>,
      render_error: Arc<Mutex<Option<String>>>,
@@ -475,18 +502,21 @@ index 9e5d0bc..7dd9fc8 100644
 +    /// player's eyes steps at the demo's snapshot rate, so the frame is
 +    /// smoothed towards the recorded one instead of snapping every update.
 +    mobile_camera: Option<Camera>,
++    /// Internal resolution multiplier used by the Android renderer.
++    mobile_scale: f32,
      markers: Vec<Marker>,
      tick: f64,
      playing: bool,
-@@ -1634,6 +1658,7 @@ impl Session {
+@@ -1634,6 +1660,8 @@ impl Session {
              pending_map: Arc::new(Mutex::new(Some(map))),
              renderer: Arc::new(Mutex::new(None)),
              render_error: Arc::new(Mutex::new(None)),
 +            mobile_camera: None,
++            mobile_scale: if cfg!(target_os = "android") { 0.75 } else { 1.0 },
              markers,
              tick,
              playing: false,
-@@ -1662,6 +1687,8 @@ impl Session {
+@@ -1662,6 +1690,8 @@ impl Session {
              saved_options: None,
              orbit: None,
              chase_distance: CHASE_BEHIND,
@@ -495,7 +525,7 @@ index 9e5d0bc..7dd9fc8 100644
              audio: super::audio::Audio::start(),
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
-@@ -5128,6 +5155,400 @@ impl Session {
+@@ -5128,6 +5158,411 @@ impl Session {
              );
          }
      }
@@ -558,6 +588,16 @@ index 9e5d0bc..7dd9fc8 100644
 +        };
 +        self.mobile_camera = Some(camera);
 +        camera
++    }
++
++    /// 0.4 to 1.0. The Android UI lowers it when the frame rate drops.
++    pub fn mobile_set_render_scale(&mut self, scale: f32) {
++        self.mobile_scale = scale.clamp(0.4, 1.0);
++        if let Ok(mut slot) = self.renderer.lock() {
++            if let Some(renderer) = slot.as_mut() {
++                renderer.set_render_scale(self.mobile_scale);
++            }
++        }
 +    }
 +
 +    /// Whether the demo clock is running, for the Android audio pump.
@@ -730,6 +770,7 @@ index 9e5d0bc..7dd9fc8 100644
 +            }
 +        }
 +        if let Some(renderer) = renderer.as_mut() {
++            renderer.set_render_scale(self.mobile_scale);
 +            renderer.paint(gl, &frame, target, [0, 0, width, height]);
 +        }
 +        Ok(())
@@ -896,7 +937,7 @@ index 9e5d0bc..7dd9fc8 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5646,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5660,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }

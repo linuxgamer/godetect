@@ -52,7 +52,7 @@ patches/                 analyzer patch + explanation
 
 ## Build
 
-- arm64-v8a only for now (`android/build.gradle.kts`).
+- All four Android ABIs are built (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) via cargo-ndk; `rust/vendor/unrar-rs` is patched for 32-bit `mode_t`.
 - NDK r28 (`28.2.13676358`) for both host architectures; it provides the
   `pthread_atfork` stub the bionic API of this crate level lacks. With NDK r27
   or older, add the no-op `pthread_atfork` shim back to `rust/src/lib.rs`.
@@ -65,7 +65,7 @@ patches/                 analyzer patch + explanation
 
 ## Known gaps
 
-- 3D player: clip saving; voice chat; ammo counters (not in demo data). The player UI itself is Android-owned: compact
+- 3D player: ammo counters (not in demo data). The player UI itself is Android-owned: compact
   auto-hiding chrome, immersive bars, dark bottom sheets, a free-camera
   joystick and an "analyse demo" action in the detections sheet.
 - Analyzer is a sibling path, not a fork URL yet.

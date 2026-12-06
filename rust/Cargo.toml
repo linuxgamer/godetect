@@ -26,9 +26,11 @@ glow = "0.16"
 jni = "0.21"
 serde_json = "1"
 
-# The new analyzer's own [patch.crates-io] does not apply to downstream
+# The new analyzer's own [patch.crates-io]
+# unrar-rs = { path = "vendor/unrar-rs" } does not apply to downstream
 # consumers, and it needs parser fields such as MessagePacket::tail_bits.
 # Keep a copy of the vendored parser (and the patched vmdl) and patch them here.
 [patch.crates-io]
+unrar-rs = { path = "vendor/unrar-rs" }
 tf-demo-parser = { path = "vendor/tf-demo-parser" }
 vmdl = { path = "vendor/vmdl" }

@@ -14,7 +14,15 @@ the Kotlin UI provides the Material controls.
   autostrafe, sniper and plain-aimbot detectors)
 - Material 3D player: GLSurfaceView renderer with Kotlin/Material controls,
   first/third/free camera, crosshair, detection list, player list with profile
-  links, auto-hiding chrome and an FPS/tick/time HUD
+  links, auto-hiding chrome and a toggleable player/FPS/tick/time HUD
+- 3D player audio: TF2 sounds and voice chat through the Rust mixer and an
+  Android `AudioTrack` (sound VPKs must be imported), with a voice-chat switch
+- Detections: numbered list, slow-motion review of every detection, in-world
+  nameplates (name, class, health bar, uber, weapon), kill feed and chat overlays
+- Visuals sheet: crosshair styles and sizes, glow outlines, ESP parts, voice
+  chat, 60 fps cap (on by default) and adaptive render resolution
+- Clip recording of the 3D player: screen capture to MP4 with share sheet
+- All four Android ABIs: arm64-v8a, armeabi-v7a, x86, x86_64
 - Free camera with a flight joystick, ascend/descend buttons and 0.25×–4×
   flight speed
 - TF2 asset import through SAF (Settings → 3D player assets)

@@ -2692,8 +2692,6 @@ checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
 [[package]]
 name = "unrar-rs"
 version = "0.16.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e152293453b33823c73c2b2b1160bf9e86ae968d9352a4ada3e4c490f745c9f0"
 dependencies = [
  "aes",
  "blake2s_simd",
