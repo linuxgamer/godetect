@@ -115,7 +115,9 @@
     <string name="visual_crosshair">Crosshair</string>
     <string name="visual_crosshair_style">Crosshair style</string>
     <string name="visual_crosshair_size">Crosshair size</string>
-    <string name="visual_stats">FPS, tick and time</string>
+    <string name="visual_fps">FPS</string>
+    <string name="visual_tick">Tick counter</string>
+    <string name="visual_time">Time counter</string>
     <string name="visual_tf2hud">Spectated player HUD</string>
     <string name="visual_glow">Glow outlines</string>
     <string name="crosshair_cross">Cross</string>

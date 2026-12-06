@@ -68,6 +68,19 @@ object SettingsStore {
     fun setCrosshairSize(context: Context, size: Int) =
         prefs(context).edit().putInt("crosshair_size", size).apply()
 
+    /** Individual parts of the bottom HUD bar, on by default. */
+    fun hudFps(context: Context): Boolean = prefs(context).getBoolean("hud_fps", true)
+    fun setHudFps(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("hud_fps", enabled).apply()
+
+    fun hudTick(context: Context): Boolean = prefs(context).getBoolean("hud_tick", true)
+    fun setHudTick(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("hud_tick", enabled).apply()
+
+    fun hudTime(context: Context): Boolean = prefs(context).getBoolean("hud_time", true)
+    fun setHudTime(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("hud_time", enabled).apply()
+
     /** Spectated player name/class/health chip. */
     fun tf2Hud(context: Context): Boolean = prefs(context).getBoolean("tf2_hud", true)
     fun setTf2Hud(context: Context, enabled: Boolean) =

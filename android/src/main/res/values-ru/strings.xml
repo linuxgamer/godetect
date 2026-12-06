@@ -115,7 +115,9 @@
     <string name="visual_crosshair">Прицел</string>
     <string name="visual_crosshair_style">Стиль прицела</string>
     <string name="visual_crosshair_size">Размер прицела</string>
-    <string name="visual_stats">FPS, тик и время</string>
+    <string name="visual_fps">FPS</string>
+    <string name="visual_tick">Счётчик тиков</string>
+    <string name="visual_time">Счётчик времени</string>
     <string name="visual_tf2hud">HUD наблюдаемого игрока</string>
     <string name="visual_glow">Подсветка игроков</string>
     <string name="crosshair_cross">Крест</string>
