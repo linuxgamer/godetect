@@ -97,6 +97,10 @@
     <string name="player_players_title">Players</string>
     <string name="player_detections_title">Detections</string>
     <string name="player_analyse">Analyse demo</string>
+    <string name="review_detections">Review all detections (%1$d)</string>
+    <string name="review_detections_hint">Slow-motion playback of every detection</string>
+    <string name="review_banner">Review %1$d/%2$d · %3$s · %4$s</string>
+    <string name="review_done">Review finished</string>
     <string name="player_analyse_hint">This demo hasn\'t been analysed yet, so there are no detections to jump to.</string>
     <string name="player_close">Close</string>
     <string name="player_dead">dead</string>

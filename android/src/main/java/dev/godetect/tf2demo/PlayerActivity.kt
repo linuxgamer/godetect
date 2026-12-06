@@ -65,6 +65,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var crosshair: CrosshairView
     private lateinit var espView: EspOverlayView
     private lateinit var killFeed: TextView
+    private lateinit var reviewBanner: TextView
     private lateinit var chatView: TextView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
@@ -115,6 +116,11 @@ class PlayerActivity : AppCompatActivity() {
     private var killFeedText = ""
     private var chatText = ""
     private var sheetOpen = false
+    private var reviewActive = false
+    private var reviewIndex = -1
+    private var reviewEndTick = 0
+    private var reviewMarkers: List<DetectionMarker> = emptyList()
+    private var speedBeforeReview = 1.0
 
     private var flyForward = 0f
     private var flySide = 0f
@@ -130,6 +136,7 @@ class PlayerActivity : AppCompatActivity() {
     }
     private val hideChrome = Runnable { setChromeVisible(false, autoHide = false) }
     private val hideBanner = Runnable { banner.visibility = View.GONE }
+    private val hideReviewBanner = Runnable { reviewBanner.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,6 +171,7 @@ class PlayerActivity : AppCompatActivity() {
         crosshair = findViewById(R.id.playerCrosshair)
         espView = findViewById(R.id.playerEsp)
         killFeed = findViewById(R.id.playerKillFeed)
+        reviewBanner = findViewById(R.id.playerReview)
         chatView = findViewById(R.id.playerChat)
         title = findViewById(R.id.playerTitle)
         // Keep the two corner panels from growing into the middle of the
@@ -271,7 +279,10 @@ class PlayerActivity : AppCompatActivity() {
                 setChromeVisible(true)
             }
 
-            override fun onStartTrackingTouch(bar: SeekBar) = setChromeVisible(true)
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                cancelReview()
+                setChromeVisible(true)
+            }
 
             override fun onStopTrackingTouch(bar: SeekBar) = scheduleHide()
         })
@@ -544,7 +555,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateHud() {
         // The bar only shows while the video GUI is hidden, so it never covers
         // the seek bar or the buttons.
-        if (chromeVisible) {
+        if (chromeVisible || !ready) {
             hud.visibility = View.GONE
             return
         }
@@ -847,6 +858,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun togglePlay() {
+        if (reviewActive) cancelReview()
         playing = !playing
         surface.queueEvent { PlayerBridge.nativeSetPlaying(playing) }
         updatePlayButton()
@@ -971,6 +983,9 @@ class PlayerActivity : AppCompatActivity() {
         seek.progress = (tick.toInt() - firstTick).coerceIn(0, span)
         updatingSeek = false
         currentTick = tick.toInt()
+        if (reviewActive && (playing || currentTick >= lastTick) && currentTick >= reviewEndTick) {
+            nextReview()
+        }
         time.text = getString(
             R.string.player_time,
             format(tick - firstTick),
@@ -1188,6 +1203,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applyCamera(mode: String) {
+        if (reviewActive) cancelReview()
         cameraMode = mode
         surface.queueEvent {
             PlayerBridge.nativeSetCamera(mode, if (mode == "free") 0L else selectedSteamId)
@@ -1269,6 +1285,15 @@ class PlayerActivity : AppCompatActivity() {
                 content.addView(close, rowParams(bottom = 4))
                 return@showSheet
             }
+            addRow(
+                content,
+                getString(R.string.review_detections, markers.size),
+                getString(R.string.review_detections_hint),
+                false,
+            ) {
+                dialog.dismiss()
+                startReview()
+            }
             markers.sortedBy { it.tick }.forEachIndexed { index, marker ->
                 val tickLabel = format(marker.tick.toDouble())
                 val nick = markerNick(marker)
@@ -1304,7 +1329,74 @@ class PlayerActivity : AppCompatActivity() {
         return if (prefix.isNotEmpty() && prefix != raw) prefix else raw.ifBlank { "SteamID ${marker.steamId}" }
     }
 
+    /** Plays every detection in turn: a few seconds of slow motion each. */
+    private fun startReview() {
+        if (markers.isEmpty()) return
+        reviewMarkers = markers.sortedBy { it.tick }
+        reviewActive = true
+        reviewIndex = -1
+        speedBeforeReview = currentSpeed
+        setChromeVisible(false, autoHide = false)
+        nextReview()
+    }
+
+    private fun nextReview() {
+        if (!reviewActive) return
+        reviewIndex++
+        if (reviewIndex >= reviewMarkers.size) {
+            cancelReview()
+            reviewBanner.text = getString(R.string.review_done)
+            reviewBanner.visibility = View.VISIBLE
+            ui.removeCallbacks(hideReviewBanner)
+            ui.postDelayed(hideReviewBanner, 3000)
+            return
+        }
+        val marker = reviewMarkers[reviewIndex]
+        selectedSteamId = marker.steamId
+        cameraMode = "first"
+        joystick.visibility = View.GONE
+        flyButtons.visibility = View.GONE
+        flyForward = 0f
+        flySide = 0f
+        flyUpAxis = 0f
+        val interval = tickInterval.coerceAtLeast(0.001f)
+        val lead = (4.0f / interval).toInt()
+        val tail = (2.0f / interval).toInt()
+        val start = (marker.tick - lead).coerceAtLeast(firstTick)
+        reviewEndTick = (marker.tick + tail).coerceAtMost(lastTick)
+        surface.queueEvent {
+            PlayerBridge.nativeSetTick(start.toDouble())
+            PlayerBridge.nativeSetPlaying(true)
+            PlayerBridge.nativeSetCamera("first", marker.steamId)
+            PlayerBridge.nativeSetSpeed(REVIEW_SPEED_INDEX)
+        }
+        playing = true
+        currentSpeed = SPEEDS[REVIEW_SPEED_INDEX]
+        speedButton.text = formatSpeed(currentSpeed)
+        updatePlayButton()
+        reviewBanner.text = getString(
+            R.string.review_banner,
+            reviewIndex + 1,
+            reviewMarkers.size,
+            marker.check.ifBlank { "?" },
+            markerNick(marker),
+        )
+        reviewBanner.visibility = View.VISIBLE
+    }
+
+    private fun cancelReview() {
+        if (!reviewActive) return
+        reviewActive = false
+        val index = SPEEDS.indexOfFirst { Math.abs(it - speedBeforeReview) < 0.01 }.takeIf { it >= 0 } ?: 2
+        surface.queueEvent { PlayerBridge.nativeSetSpeed(index) }
+        currentSpeed = SPEEDS[index]
+        speedButton.text = formatSpeed(currentSpeed)
+        reviewBanner.visibility = View.GONE
+        setChromeVisible(true, autoHide = false)
+    }
+
     private fun jumpToMarker(marker: DetectionMarker) {
+        if (reviewActive) cancelReview()
         selectedSteamId = marker.steamId
         cameraMode = "first"
         joystick.visibility = View.GONE
@@ -1407,6 +1499,7 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         private const val CHROME_HIDE_MS = 4000L
+        private const val REVIEW_SPEED_INDEX = 1
         private val SPEEDS = listOf(0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
         private val FLY_SPEEDS = listOf(0.25f, 0.5f, 1f, 2f, 4f)
     }

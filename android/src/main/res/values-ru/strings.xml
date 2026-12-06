@@ -97,6 +97,10 @@
     <string name="player_players_title">Игроки</string>
     <string name="player_detections_title">Детекты</string>
     <string name="player_analyse">Анализировать демо</string>
+    <string name="review_detections">Просмотреть все детекты (%1$d)</string>
+    <string name="review_detections_hint">Замедленное воспроизведение всех детектов</string>
+    <string name="review_banner">Просмотр %1$d/%2$d · %3$s · %4$s</string>
+    <string name="review_done">Просмотр завершён</string>
     <string name="player_analyse_hint">Эта демка ещё не анализировалась, поэтому перейти не к чему.</string>
     <string name="player_close">Закрыть</string>
     <string name="player_dead">мёртв</string>

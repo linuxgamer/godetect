@@ -74,17 +74,14 @@ class EspOverlayView @JvmOverloads constructor(
         infoPaint.textSize = 11f * unit
         val placed = ArrayList<Pair<Float, Float>>()
         for (label in labels) {
-            var y = label.y
-            var attempts = 0
-            while (attempts < 10 && placed.any { (x, otherY) ->
-                    abs(x - label.x) < 170f * unit && abs(otherY - y) < 46f * unit
-                }
-            ) {
-                y += 46f * unit
-                attempts++
+            // Never move a plate away from its player: skip it instead when it
+            // would collide with one that is already drawn.
+            val overlaps = placed.any { (x, y) ->
+                abs(x - label.x) < 170f * unit && abs(y - label.y) < 46f * unit
             }
-            placed.add(label.x to y)
-            val top = y - 30f * unit
+            if (overlaps) continue
+            placed.add(label.x to label.y)
+            val top = label.y - 30f * unit
             namePaint.color = if (label.team == 2) 0xFFFF6B6B.toInt() else 0xFF6FA8FF.toInt()
             drawOutlined(canvas, label.name, label.x, top, namePaint)
             if (label.info.isNotBlank()) {

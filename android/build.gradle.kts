@@ -30,7 +30,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 10
-        versionName = "2.0.0"
+        versionName = "2.0"
         ndk {
             // 64-bit ARM only while the 3D player and its GLES renderer are
             // being brought up. Add the other ABIs once it is stable.

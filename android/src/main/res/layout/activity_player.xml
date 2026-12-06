@@ -23,6 +23,20 @@
         android:layout_height="match_parent" />
 
     <TextView
+        android:id="@+id/playerReview"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="56dp"
+        android:background="@drawable/overlay_panel"
+        android:fontFamily="monospace"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/playerKillFeed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
