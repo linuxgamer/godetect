@@ -416,7 +416,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..25c535a 100644
+index 9e5d0bc..7dd9fc8 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -495,7 +495,7 @@ index 9e5d0bc..25c535a 100644
              audio: super::audio::Audio::start(),
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
-@@ -5128,6 +5155,395 @@ impl Session {
+@@ -5128,6 +5155,400 @@ impl Session {
              );
          }
      }
@@ -558,6 +558,11 @@ index 9e5d0bc..25c535a 100644
 +        };
 +        self.mobile_camera = Some(camera);
 +        camera
++    }
++
++    /// Whether the demo clock is running, for the Android audio pump.
++    pub fn mobile_is_playing(&self) -> bool {
++        self.playing
 +    }
 +
 +    /// Fills one interleaved stereo block for the Android AudioTrack. Silent
@@ -891,7 +896,7 @@ index 9e5d0bc..25c535a 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5641,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5646,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }

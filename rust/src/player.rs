@@ -202,18 +202,23 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeRender<'loca
             }
         });
         if rendered {
-            // Produce roughly the audio this frame covered; the Kotlin
-            // AudioTrack thread drains it.
-            let frames = ((seconds * 48_000.0) as usize).clamp(0, 8192);
-            if frames > 0 {
-                let mut block = vec![0.0f32; frames * 2];
-                session.mobile_audio_fill(&mut block);
-                if let Ok(mut ring) = AUDIO_RING.lock() {
-                    ring.extend(block);
-                    while ring.len() > 96_000 {
-                        ring.pop_front();
+            // Produce roughly the audio this frame covered. While paused the
+            // ring is kept empty so resuming does not replay a backlog of
+            // silence (which made sound lag the picture by about a second).
+            if session.mobile_is_playing() {
+                let frames = ((seconds * 48_000.0) as usize).clamp(0, 4096);
+                if frames > 0 {
+                    let mut block = vec![0.0f32; frames * 2];
+                    session.mobile_audio_fill(&mut block);
+                    if let Ok(mut ring) = AUDIO_RING.lock() {
+                        ring.extend(block);
+                        while ring.len() > 12_000 {
+                            ring.pop_front();
+                        }
                     }
                 }
+            } else if let Ok(mut ring) = AUDIO_RING.lock() {
+                ring.clear();
             }
         }
         update_snapshot(player);
@@ -283,6 +288,10 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeSetTick<'loc
     _class: JClass<'local>,
     tick: jdouble,
 ) {
+    // Drop queued audio on a seek so it does not play the previous position.
+    if let Ok(mut ring) = AUDIO_RING.lock() {
+        ring.clear();
+    }
     PLAYER.with(|slot| {
         if let Some(session) = slot.borrow_mut().as_mut().and_then(|player| player.session_mut()) {
             session.mobile_set_tick(tick);
