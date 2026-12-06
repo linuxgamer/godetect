@@ -2,6 +2,7 @@ package dev.godetect.tf2demo
 
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +19,7 @@ class SettingsStoreTest {
     """.trimIndent()
 
     @Test
-    fun schema_parses_kinds_and_force_default_on() {
+    fun schema_parses_kinds_and_defaults() {
         val schema = SettingsStore.schema(schemaJson)
         assertEquals(4, schema.size)
 
@@ -31,9 +32,10 @@ class SettingsStoreTest {
             oob.params,
         )
 
-        // Upstream disables these; the app forces them on.
-        assertTrue(schema.first { it.name == "backtrack" }.defaultEnabled)
-        assertTrue(schema.first { it.name == "double_tap" }.defaultEnabled)
+        // The current analyzer no longer has these algorithms and nothing is
+        // force-enabled any more, so the upstream default stands.
+        assertFalse(schema.first { it.name == "backtrack" }.defaultEnabled)
+        assertFalse(schema.first { it.name == "double_tap" }.defaultEnabled)
         // Upstream default stands where not forced.
         assertTrue(schema.first { it.name == "nocrex/oob_pitch" }.defaultEnabled)
         // Parameter-less algorithms expose no params.
