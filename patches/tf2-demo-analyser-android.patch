@@ -343,7 +343,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..3f33156 100644
+index 9e5d0bc..a956ec9 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -394,7 +394,26 @@ index 9e5d0bc..3f33156 100644
          match &mut self.state {
              State::Loading(loading) => {
                  let (label, share) = loading
-@@ -1662,7 +1682,9 @@ impl Session {
+@@ -1479,6 +1499,10 @@ pub struct Session {
+     pending_map: Arc<Mutex<Option<MapData>>>,
+     renderer: Arc<Mutex<Option<Renderer>>>,
+     render_error: Arc<Mutex<Option<String>>>,
++    /// Camera actually used by the last Android frame. Watching another
++    /// player's eyes steps at the demo's snapshot rate, so the frame is
++    /// smoothed towards the recorded one instead of snapping every update.
++    mobile_camera: Option<Camera>,
+     markers: Vec<Marker>,
+     tick: f64,
+     playing: bool,
+@@ -1634,6 +1658,7 @@ impl Session {
+             pending_map: Arc::new(Mutex::new(Some(map))),
+             renderer: Arc::new(Mutex::new(None)),
+             render_error: Arc::new(Mutex::new(None)),
++            mobile_camera: None,
+             markers,
+             tick,
+             playing: false,
+@@ -1662,7 +1687,9 @@ impl Session {
              saved_options: None,
              orbit: None,
              chase_distance: CHASE_BEHIND,
@@ -405,7 +424,7 @@ index 9e5d0bc..3f33156 100644
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
              sound_was_on: false,
-@@ -5128,6 +5150,343 @@ impl Session {
+@@ -5128,6 +5155,372 @@ impl Session {
              );
          }
      }
@@ -443,7 +462,35 @@ index 9e5d0bc..3f33156 100644
 +    }
 +
 +    /// `mode` is "first", "third" or "free"; `steam_id` 0 keeps the current player.
++    /// Low-passes the camera while watching someone else's eyes. Their origin
++    /// and angles only change when the server sent a snapshot, so following
++    /// the raw samples makes their POV visibly step.
++    fn smooth_mobile_camera(&mut self, target: Camera, seconds: f32) -> Camera {
++        let other_eyes = match self.camera_mode {
++            CameraMode::Eyes(slot) => Some(slot) != self.recording.recorder_slot,
++            CameraMode::Free => false,
++        };
++        if !other_eyes || seconds <= 0.0 || !seconds.is_finite() {
++            self.mobile_camera = Some(target);
++            return target;
++        }
++        let alpha = (1.0 - (-seconds * 18.0).exp()).clamp(0.0, 1.0);
++        let camera = match self.mobile_camera {
++            // Don't drag the camera across the map after a respawn or teleport.
++            Some(previous) if previous.eye.distance(target.eye) < 400.0 => Camera {
++                eye: previous.eye.lerp(target.eye, alpha),
++                yaw: lerp_angle(previous.yaw, target.yaw, alpha),
++                pitch: previous.pitch + (target.pitch - previous.pitch) * alpha,
++                roll: target.roll,
++            },
++            _ => target,
++        };
++        self.mobile_camera = Some(camera);
++        camera
++    }
++
 +    pub fn mobile_set_camera(&mut self, mode: &str, steam_id: u64) {
++        self.mobile_camera = None;
 +        let slot = if steam_id != 0 {
 +            self.recording.slot_of_steam_id(steam_id, self.tick)
 +        } else {
@@ -530,6 +577,7 @@ index 9e5d0bc..3f33156 100644
 +            return Ok(());
 +        }
 +        let camera = self.camera();
++        let camera = self.smooth_mobile_camera(camera, seconds);
 +        let aspect = (width as f32 / height.max(1) as f32).max(0.1);
 +        let (view, projection) = self.matrices(&camera, aspect);
 +        let view_projection = {
@@ -594,7 +642,7 @@ index 9e5d0bc..3f33156 100644
 +    pub fn mobile_state_json(&self, width: i32, height: i32) -> String {
 +        let frame = self.recording.frame_at(self.tick);
 +        let aspect = (width as f32 / height.max(1) as f32).max(0.1);
-+        let camera = self.camera();
++        let camera = self.mobile_camera.unwrap_or_else(|| self.camera());
 +        let (view, projection) = self.matrices(&camera, aspect);
 +        let view_projection = projection * view;
 +        let weapon_name = |model: u16| -> String {
@@ -749,7 +797,7 @@ index 9e5d0bc..3f33156 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5584,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5618,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }
