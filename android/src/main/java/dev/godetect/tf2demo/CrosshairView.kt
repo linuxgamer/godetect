@@ -47,10 +47,12 @@ class CrosshairView @JvmOverloads constructor(
         val gap = 4f * density
         when (style) {
             1 -> {
-                // A filled dot with a thin dark ring, not a hollow outline.
-                val radius = 2.6f * density
-                outlinePaint.strokeWidth = 2.2f * density
-                canvas.drawCircle(cx, cy, radius + 1.1f * density, outlinePaint)
+                // Filled dot; its radius follows the view size so the size
+                // presets change the dot too, not just the cross.
+                val radius = min(width, height) * 0.075f
+                val ring = min(width, height) * 0.045f
+                outlinePaint.strokeWidth = ring
+                canvas.drawCircle(cx, cy, radius + ring * 0.6f, outlinePaint)
                 canvas.drawCircle(cx, cy, radius, dotPaint)
             }
 

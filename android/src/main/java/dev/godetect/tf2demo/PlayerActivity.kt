@@ -409,7 +409,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun updateHudPosition() {
         val params = hud.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
-        val margin = hudInsetBottom + dp(if (chromeVisible) 124 else 8)
+        val margin = hudInsetBottom + dp(8)
         if (params.bottomMargin != margin) {
             params.bottomMargin = margin
             hud.layoutParams = params
@@ -422,6 +422,12 @@ class PlayerActivity : AppCompatActivity() {
      * in the visuals sheet; with all of them off the bar hides.
      */
     private fun updateHud() {
+        // The bar only shows while the video GUI is hidden, so it never covers
+        // the seek bar or the buttons.
+        if (chromeVisible) {
+            hud.visibility = View.GONE
+            return
+        }
         val parts = mutableListOf<String>()
         if (SettingsStore.tf2Hud(this) && ready && cameraMode != "free" && eyeSlot >= 0) {
             currentPlayers.firstOrNull { it.slot == eyeSlot }?.let { player ->
@@ -678,6 +684,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         chromeVisible = visible
         updateHudPosition()
+        updateHud()
         ui.removeCallbacks(hideChrome)
         listOf(top, controls).forEach { bar ->
             bar.animate().cancel()

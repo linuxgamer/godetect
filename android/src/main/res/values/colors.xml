@@ -16,4 +16,5 @@
     <color name="player_sheet">#FFF7F7F7</color>
     <color name="player_handle">#33000000</color>
     <color name="player_banner">#FF8A4B00</color>
+    <color name="player_loading_panel">#F2FFFFFF</color>
 </resources>
