@@ -52,7 +52,7 @@ index 050590a..433a4b1 100644
  zstd = "0.14"
  
 diff --git a/src/player/audio.rs b/src/player/audio.rs
-index e50cbb7..3d52224 100644
+index e50cbb7..799bd09 100644
 --- a/src/player/audio.rs
 +++ b/src/player/audio.rs
 @@ -6,6 +6,7 @@ use std::sync::{mpsc, Arc, Mutex};
@@ -95,7 +95,7 @@ index e50cbb7..3d52224 100644
  /// Opens the default output device with the mixer feeding it, and its sample rate.
  fn open_stream(mixer: Arc<Mutex<Mixer>>) -> Option<(cpal::Stream, u32)> {
      let device = cpal::default_host().default_output_device()?;
-@@ -421,6 +426,26 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>) -> Option<(cpal::Stream, u32)> {
+@@ -421,6 +426,99 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>) -> Option<(cpal::Stream, u32)> {
      Some((stream, rate))
  }
  
@@ -103,20 +103,93 @@ index e50cbb7..3d52224 100644
 +/// Android has no audio backend in this build; the player is visual only for now.
 +/// The API mirrors the desktop Audio so the shared player code compiles unchanged.
 +#[cfg(target_os = "android")]
-+pub struct Audio;
++/// The sound output on Android: Kotlin's AudioTrack pulls blocks from this
++/// mixer on its own thread, so no platform audio API is needed here.
++pub struct Audio {
++    mixer: Arc<Mutex<Mixer>>,
++    rate: u32,
++}
 +
 +#[cfg(target_os = "android")]
 +impl Audio {
-+    pub fn start() -> Option<Self> { None }
-+    pub fn rate(&self) -> u32 { 0 }
-+    pub fn start_recording(&self, _silent: bool) {}
-+    pub fn take_recording(&self) -> Vec<f32> { Vec::new() }
-+    pub fn play(&self, _clip: Arc<Clip>, _gains: [f32; 2], _pitch: f32, _tag: u64, _looping: bool, _from: f64) {}
-+    pub fn update(&self, _tag: u64, _gains: [f32; 2], _pitch: f32) -> bool { false }
-+    pub fn stop(&self, _tag: u64) {}
-+    pub fn stop_matching(&self, _tag: u64, _mask: u64) {}
-+    pub fn stop_all(&self) {}
-+    pub fn set_volume(&self, _volume: f32) {}
++    pub fn start() -> Option<Self> {
++        Some(Self {
++            mixer: Arc::new(Mutex::new(Mixer { volume: 1.0, ..Mixer::default() })),
++            rate: 48_000,
++        })
++    }
++
++    pub fn rate(&self) -> u32 {
++        self.rate
++    }
++
++    /// Fills one interleaved stereo block for the AudioTrack.
++    pub fn fill(&self, out: &mut [f32]) {
++        if let Ok(mut mixer) = self.mixer.lock() {
++            mixer.fill(out, 2);
++        } else {
++            out.fill(0.0);
++        }
++    }
++
++    pub fn start_recording(&self, silent: bool) {
++        self.with_mixer(|mixer| {
++            mixer.tap = Some(Vec::new());
++            mixer.silent = silent;
++        });
++    }
++
++    pub fn take_recording(&self) -> Vec<f32> {
++        let mut taken = Vec::new();
++        self.with_mixer(|mixer| taken = mixer.tap.take().unwrap_or_default());
++        taken
++    }
++
++    fn with_mixer(&self, change: impl FnOnce(&mut Mixer)) {
++        if let Ok(mut mixer) = self.mixer.lock() {
++            change(&mut mixer);
++        }
++    }
++
++    pub fn play(&self, clip: Arc<Clip>, gains: [f32; 2], pitch: f32, tag: u64, looping: bool, from: f64) {
++        let step = f64::from(clip.rate) / f64::from(self.rate.max(1)) * f64::from(pitch.clamp(0.25, 4.0));
++        let position = from.max(0.0) * f64::from(clip.rate);
++        self.with_mixer(|mixer| {
++            if mixer.voices.len() >= MAX_VOICES {
++                mixer.voices.remove(0);
++            }
++            mixer.voices.push(Voice { clip, position, step, gains, tag, looping });
++        });
++    }
++
++    pub fn update(&self, tag: u64, gains: [f32; 2], pitch: f32) -> bool {
++        let rate = f64::from(self.rate.max(1));
++        let mut found = false;
++        self.with_mixer(|mixer| {
++            for voice in mixer.voices.iter_mut().filter(|voice| voice.tag == tag) {
++                voice.gains = gains;
++                voice.step = f64::from(voice.clip.rate) / rate * f64::from(pitch.clamp(0.25, 4.0));
++                found = true;
++            }
++        });
++        found
++    }
++
++    pub fn stop(&self, tag: u64) {
++        self.with_mixer(|mixer| mixer.voices.retain(|voice| voice.tag != tag));
++    }
++
++    pub fn stop_matching(&self, tag: u64, mask: u64) {
++        self.with_mixer(|mixer| mixer.voices.retain(|voice| voice.tag & mask != tag & mask));
++    }
++
++    pub fn stop_all(&self) {
++        self.with_mixer(|mixer| mixer.voices.clear());
++    }
++
++    pub fn set_volume(&self, volume: f32) {
++        self.with_mixer(|mixer| mixer.volume = volume.clamp(0.0, 1.0));
++    }
 +}
 +
  #[cfg(test)]
@@ -343,7 +416,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..a956ec9 100644
+index 9e5d0bc..f04b721 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -373,7 +446,7 @@ index 9e5d0bc..a956ec9 100644
              }
          }
 +    }
-+
+ 
 +    /// Label and 0..1 progress while the demo/map is loading.
 +    pub fn loading(&self) -> Option<(String, f32)> {
 +        match &self.state {
@@ -387,7 +460,7 @@ index 9e5d0bc..a956ec9 100644
 +            _ => None,
 +        }
 +    }
- 
++
 +    /// Shows the player. Returns false once the user has closed it.
 +    pub fn show(&mut self, ctx: &egui::Context) -> bool {
 +        self.poll();
@@ -413,18 +486,16 @@ index 9e5d0bc..a956ec9 100644
              markers,
              tick,
              playing: false,
-@@ -1662,7 +1687,9 @@ impl Session {
+@@ -1662,6 +1687,8 @@ impl Session {
              saved_options: None,
              orbit: None,
              chase_distance: CHASE_BEHIND,
--            audio: super::audio::Audio::start(),
 +            // cpal needs an Android JNI/ndk-context that this JNI-only build does
 +            // not initialize; the mobile player starts silent for now.
-+            audio: if cfg!(target_os = "android") { None } else { super::audio::Audio::start() },
+             audio: super::audio::Audio::start(),
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
-             sound_was_on: false,
-@@ -5128,6 +5155,372 @@ impl Session {
+@@ -5128,6 +5155,387 @@ impl Session {
              );
          }
      }
@@ -487,6 +558,21 @@ index 9e5d0bc..a956ec9 100644
 +        };
 +        self.mobile_camera = Some(camera);
 +        camera
++    }
++
++    /// Fills one interleaved stereo block for the Android AudioTrack. Silent
++    /// while paused so a paused demo doesn't keep old sounds ringing.
++    #[cfg(target_os = "android")]
++    pub fn mobile_audio_fill(&mut self, out: &mut [f32]) {
++        if !self.playing {
++            out.fill(0.0);
++            return;
++        }
++        if let Some(audio) = self.audio.as_ref() {
++            audio.fill(out);
++        } else {
++            out.fill(0.0);
++        }
 +    }
 +
 +    pub fn mobile_set_camera(&mut self, mode: &str, steam_id: u64) {
@@ -797,7 +883,7 @@ index 9e5d0bc..a956ec9 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5618,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5633,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }

@@ -22,8 +22,9 @@ Kotlin Material UI (MainActivity / Settings / Assets / Player)
 - `rust/vendor/tf-demo-parser` and `rust/vendor/vmdl` are copied because Cargo
   `[patch]` in a dependency does not propagate. Keep them in sync with the
   patched analyzer.
-- Audio is desktop-only (`audio` feature); Android builds a silent player stub so
-  cpal/oboe/libc++ never enter the APK.
+- Audio: desktop uses cpal; Android keeps the same Rust mixer and a Kotlin
+  `AudioTrack` pulls it through `PlayerBridge.nativeAudioRead`, so no cpal/oboe
+  enters the APK. Sound VPKs must be imported for anything to be heard.
 
 ## Layout
 
@@ -64,8 +65,7 @@ patches/                 analyzer patch + explanation
 
 ## Known gaps
 
-- 3D player: audio (silent stub), crosshair, scrollable detection markers,
-  automatic review/slow-motion. The player UI itself is Android-owned: compact
+- 3D player: clip saving; voice chat; ammo counters (not in demo data). The player UI itself is Android-owned: compact
   auto-hiding chrome, immersive bars, dark bottom sheets, a free-camera
   joystick and an "analyse demo" action in the detections sheet.
 - Analyzer is a sibling path, not a fork URL yet.

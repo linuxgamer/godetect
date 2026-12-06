@@ -66,6 +66,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var espView: EspOverlayView
     private lateinit var killFeed: TextView
     private lateinit var reviewBanner: TextView
+    private val audio = PlayerAudio()
+    private var audioStarted = false
     private lateinit var chatView: TextView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
@@ -393,6 +395,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
+        audio.stop()
         runCatching { surface.queueEvent { PlayerBridge.nativeDestroy() } }
         super.onDestroy()
     }
@@ -955,6 +958,11 @@ class PlayerActivity : AppCompatActivity() {
                 if (!ready) {
                     ready = true
                     setChromeVisible(true)
+                    if (!audioStarted) {
+                        audioStarted = true
+                        audio.start()
+                        audio.setPlaying(playing)
+                    }
                 }
                 crosshair.visibility = if (cameraMode == "free") View.GONE else View.VISIBLE
                 updateCrosshair()
@@ -999,6 +1007,7 @@ class PlayerActivity : AppCompatActivity() {
             updatePlayButton()
             if (playing) scheduleHide() else setChromeVisible(true)
         }
+        if (audioStarted) audio.setPlaying(playing)
 
         currentSpeed = state.optDouble("speed", 1.0)
         speedButton.text = formatSpeed(currentSpeed)

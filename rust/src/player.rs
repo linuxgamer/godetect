@@ -35,6 +35,10 @@ thread_local! {
 /// thread after each frame; the UI only ever sees complete strings.
 static SNAPSHOT: Mutex<String> = Mutex::new(String::new());
 
+/// Interleaved stereo samples the GL thread produces for Android's AudioTrack.
+static AUDIO_RING: Mutex<std::collections::VecDeque<f32>> =
+    Mutex::new(std::collections::VecDeque::new());
+
 fn set_snapshot(json: String) {
     if let Ok(mut slot) = SNAPSHOT.lock() {
         *slot = json;
@@ -187,15 +191,62 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeRender<'loca
         };
         let (forward, side, up, speed) = FLY.with(|fly| fly.get());
         session.mobile_fly(forward, side, up, seconds, speed);
+        let mut rendered = false;
         GL.with(|gl| {
             let gl = gl.borrow();
             let Some(gl) = gl.as_ref() else { return };
             if let Err(error) = session.mobile_render(gl, None, width, height, seconds) {
                 set_snapshot(serde_json::json!({ "status": "failed", "error": error }).to_string());
+            } else {
+                rendered = true;
             }
         });
+        if rendered {
+            // Produce roughly the audio this frame covered; the Kotlin
+            // AudioTrack thread drains it.
+            let frames = ((seconds * 48_000.0) as usize).clamp(0, 8192);
+            if frames > 0 {
+                let mut block = vec![0.0f32; frames * 2];
+                session.mobile_audio_fill(&mut block);
+                if let Ok(mut ring) = AUDIO_RING.lock() {
+                    ring.extend(block);
+                    while ring.len() > 96_000 {
+                        ring.pop_front();
+                    }
+                }
+            }
+        }
         update_snapshot(player);
     });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeAudioRead<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    buffer: jni::objects::JFloatArray<'local>,
+) -> jint {
+    let length = env.get_array_length(&buffer).unwrap_or(0) as usize;
+    if length == 0 {
+        return 0;
+    }
+    let mut samples = vec![0.0f32; length];
+    let mut written = 0;
+    if let Ok(mut ring) = AUDIO_RING.lock() {
+        while written < length {
+            match ring.pop_front() {
+                Some(sample) => {
+                    samples[written] = sample;
+                    written += 1;
+                }
+                None => break,
+            }
+        }
+    }
+    if written > 0 {
+        let _ = env.set_float_array_region(&buffer, 0, &samples[..written]);
+    }
+    written as jint
 }
 
 #[no_mangle]

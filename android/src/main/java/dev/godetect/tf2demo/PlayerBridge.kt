@@ -18,6 +18,9 @@ object PlayerBridge {
     external fun nativePoll()
     external fun nativeRender(width: Int, height: Int)
     external fun nativeSnapshot(): String
+
+    /** Drains mixed stereo samples into [buffer]; returns how many were written. */
+    external fun nativeAudioRead(buffer: FloatArray): Int
     external fun nativeMarkers(): String
     external fun nativeSetTick(tick: Double)
     external fun nativeSetPlaying(playing: Boolean)
