@@ -115,6 +115,10 @@ object SettingsStore {
         prefs(context).edit().putBoolean("kill_feed", enabled).apply()
 
     fun chatOverlay(context: Context): Boolean = prefs(context).getBoolean("chat_overlay", true)
+
+    fun voiceChat(context: Context): Boolean = prefs(context).getBoolean("voice_chat", true)
+    fun setVoiceChat(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("voice_chat", enabled).apply()
     fun setChatOverlay(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("chat_overlay", enabled).apply()
 

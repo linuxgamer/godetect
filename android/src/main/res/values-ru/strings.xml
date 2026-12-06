@@ -132,6 +132,7 @@
     <string name="visual_esp_weapon">Оружие</string>
     <string name="visual_killfeed">Лента убийств</string>
     <string name="visual_chat">Чат</string>
+    <string name="visual_voice">Голосовой чат</string>
     <string name="visual_glow">Подсветка игроков</string>
     <string name="crosshair_cross">Крест</string>
     <string name="crosshair_dot">Точка</string>

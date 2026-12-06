@@ -360,6 +360,19 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeZoom<'local>
 
 /// Free-camera joystick axes in -1..1 (forward, side, up) and a speed multiplier.
 #[no_mangle]
+pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeSetVoiceChat<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    enabled: jboolean,
+) {
+    PLAYER.with(|slot| {
+        if let Some(session) = slot.borrow_mut().as_mut().and_then(|player| player.session_mut()) {
+            session.mobile_set_voice_chat(enabled != 0);
+        }
+    });
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeSetGlow<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,

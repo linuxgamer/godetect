@@ -132,6 +132,7 @@
     <string name="visual_esp_weapon">Weapon</string>
     <string name="visual_killfeed">Kill feed</string>
     <string name="visual_chat">Chat</string>
+    <string name="visual_voice">Voice chat</string>
     <string name="visual_glow">Glow outlines</string>
     <string name="crosshair_cross">Cross</string>
     <string name="crosshair_dot">Dot</string>

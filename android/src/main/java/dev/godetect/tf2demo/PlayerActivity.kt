@@ -814,6 +814,15 @@ class PlayerActivity : AppCompatActivity() {
                 SettingsStore.setChatOverlay(this, enabled)
                 updateOverlays()
             }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_voice),
+                null,
+                SettingsStore.voiceChat(this),
+            ) { enabled ->
+                SettingsStore.setVoiceChat(this, enabled)
+                surface.queueEvent { PlayerBridge.nativeSetVoiceChat(enabled) }
+            }
             addCycleRow(
                 content,
                 getString(R.string.visual_glow),
@@ -963,6 +972,8 @@ class PlayerActivity : AppCompatActivity() {
                         audio.start()
                         audio.setPlaying(playing)
                     }
+                    val voice = SettingsStore.voiceChat(this)
+                    surface.queueEvent { PlayerBridge.nativeSetVoiceChat(voice) }
                 }
                 crosshair.visibility = if (cameraMode == "free") View.GONE else View.VISIBLE
                 updateCrosshair()

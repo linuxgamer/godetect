@@ -34,5 +34,7 @@ object PlayerBridge {
 
     /** Glow outlines: "off", "everyone", "enemies" or "teammates". */
     external fun nativeSetGlow(mode: String)
+
+    external fun nativeSetVoiceChat(enabled: Boolean)
     external fun nativeDestroy()
 }
