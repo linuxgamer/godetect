@@ -106,6 +106,7 @@ class PlayerActivity : AppCompatActivity() {
     private var fps = 0
     private var currentTick = 0
     private var eyeSlot = -1
+    private var hudInsetBottom = 0
 
     private var flyForward = 0f
     private var flySide = 0f
@@ -215,11 +216,8 @@ class PlayerActivity : AppCompatActivity() {
                 bottomMargin = dp(150) + bottom
                 leftMargin = dp(18) + left
             }
-            (hud.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
-                bottomMargin = dp(150) + bottom
-                leftMargin = 0
-                rightMargin = 0
-            }
+            hudInsetBottom = bottom
+            updateHudPosition()
             view.requestLayout()
             insets
         }
@@ -404,6 +402,19 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
+     * The HUD hugs the bottom edge while the chrome is hidden and moves above
+     * the control bar while it is visible.
+     */
+    private fun updateHudPosition() {
+        val params = hud.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        val margin = hudInsetBottom + dp(if (chromeVisible) 124 else 8)
+        if (params.bottomMargin != margin) {
+            params.bottomMargin = margin
+            hud.layoutParams = params
+        }
+    }
+
+    /**
      * One bottom bar combining the spectated player (name, class, health), the
      * frame rate, the tick and the playback time. Each part has its own switch
      * in the visuals sheet; with all of them off the bar hides.
@@ -433,7 +444,22 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateCrosshair() {
-        crosshair.configure(SettingsStore.crosshairStyle(this), SettingsStore.crosshairSize(this))
+        // Size is a real on-screen size: the view itself grows, the strokes
+        // stay the same thickness.
+        val side = dp(
+            when (SettingsStore.crosshairSize(this)) {
+                0 -> 34
+                2 -> 64
+                else -> 48
+            }
+        )
+        val params = crosshair.layoutParams
+        if (params != null && (params.width != side || params.height != side)) {
+            params.width = side
+            params.height = side
+            crosshair.layoutParams = params
+        }
+        crosshair.configure(SettingsStore.crosshairStyle(this))
         crosshair.visibility =
             if (ready && cameraMode != "free" && SettingsStore.crosshair(this)) View.VISIBLE else View.GONE
     }
@@ -649,6 +675,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         chromeVisible = visible
+        updateHudPosition()
         ui.removeCallbacks(hideChrome)
         listOf(top, controls).forEach { bar ->
             bar.animate().cancel()
