@@ -249,6 +249,15 @@
                 android:textColor="@color/player_on_panel"
                 android:textSize="12sp" />
 
+            <TextView
+                android:id="@+id/playerTicks"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/player_on_panel_secondary"
+                android:textSize="11sp" />
+
             <Space
                 android:layout_width="0dp"
                 android:layout_height="1dp"

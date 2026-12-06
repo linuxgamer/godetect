@@ -57,6 +57,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var controls: View
     private lateinit var play: ImageButton
     private lateinit var time: TextView
+    private lateinit var ticks: TextView
     private lateinit var seek: SeekBar
     private lateinit var speedButton: MaterialButton
     private lateinit var hud: TextView
@@ -148,6 +149,7 @@ class PlayerActivity : AppCompatActivity() {
         controls = findViewById(R.id.playerControls)
         play = findViewById(R.id.playerPlay)
         time = findViewById(R.id.playerTime)
+        ticks = findViewById(R.id.playerTicks)
         seek = findViewById(R.id.playerSeek)
         speedButton = findViewById(R.id.playerSpeed)
         hud = findViewById(R.id.playerHud)
@@ -783,6 +785,7 @@ class PlayerActivity : AppCompatActivity() {
             format(tick - firstTick),
             format((lastTick - firstTick).toDouble()),
         )
+        ticks.text = getString(R.string.player_ticks, currentTick, lastTick)
 
         val nowPlaying = state.optBoolean("playing")
         if (nowPlaying != playing) {

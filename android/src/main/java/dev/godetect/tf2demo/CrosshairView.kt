@@ -47,8 +47,11 @@ class CrosshairView @JvmOverloads constructor(
         val gap = 4f * density
         when (style) {
             1 -> {
-                canvas.drawCircle(cx, cy, 2.4f * density, linePaint)
-                canvas.drawCircle(cx, cy, 2.4f * density, outlinePaint)
+                // A filled dot with a thin dark ring, not a hollow outline.
+                val radius = 2.6f * density
+                outlinePaint.strokeWidth = 2.2f * density
+                canvas.drawCircle(cx, cy, radius + 1.1f * density, outlinePaint)
+                canvas.drawCircle(cx, cy, radius, dotPaint)
             }
 
             2 -> {
