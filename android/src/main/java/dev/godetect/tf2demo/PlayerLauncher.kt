@@ -92,7 +92,13 @@ object PlayerLauncher {
         val markers = JSONArray()
         for (index in 0 until detections.length()) {
             val detection = detections.optJSONObject(index) ?: continue
-            val steamId = detection.optLong("player")
+            // The analysis JSON may carry the SteamID as a number or a string.
+            val rawPlayer = detection.opt("player")
+            val steamId = when (rawPlayer) {
+                is Number -> rawPlayer.toLong()
+                is String -> rawPlayer.toLongOrNull() ?: 0L
+                else -> 0L
+            }
             val algorithm = detection.optString("algorithm")
             markers.put(
                 JSONObject().apply {
@@ -102,6 +108,7 @@ object PlayerLauncher {
                     // UI does, so the label must be the check, not the nick.
                     put("label", algorithm)
                     put("steam_id", steamId.toString())
+                    put("player", steamId)
                     put("check", algorithm)
                     put("data", detection.opt("data") ?: JSONObject.NULL)
                 }

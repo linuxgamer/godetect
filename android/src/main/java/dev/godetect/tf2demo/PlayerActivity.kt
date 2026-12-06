@@ -1320,6 +1320,14 @@ class PlayerActivity : AppCompatActivity() {
         }
 
     /** The player name for a detection: live roster first, then the marker label. */
+    /** SteamID of a marker, falling back to the player's nick when it is 0. */
+    private fun markerSteamId(marker: DetectionMarker): Long {
+        if (marker.steamId != 0L) return marker.steamId
+        val nick = markerNick(marker)
+        return currentPlayers.firstOrNull { it.name.equals(nick, ignoreCase = true) }?.steamId
+            ?: 0L
+    }
+
     private fun markerNick(marker: DetectionMarker): String {
         currentPlayers.firstOrNull { it.steamId == marker.steamId && it.name.isNotBlank() }
             ?.let { return it.name }
@@ -1352,7 +1360,8 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         val marker = reviewMarkers[reviewIndex]
-        selectedSteamId = marker.steamId
+        val steamId = markerSteamId(marker)
+        selectedSteamId = steamId
         cameraMode = "first"
         joystick.visibility = View.GONE
         flyButtons.visibility = View.GONE
@@ -1367,7 +1376,7 @@ class PlayerActivity : AppCompatActivity() {
         surface.queueEvent {
             PlayerBridge.nativeSetTick(start.toDouble())
             PlayerBridge.nativeSetPlaying(true)
-            PlayerBridge.nativeSetCamera("first", marker.steamId)
+            PlayerBridge.nativeSetCamera("first", steamId)
             PlayerBridge.nativeSetSpeed(REVIEW_SPEED_INDEX)
         }
         playing = true
@@ -1397,7 +1406,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun jumpToMarker(marker: DetectionMarker) {
         if (reviewActive) cancelReview()
-        selectedSteamId = marker.steamId
+        val steamId = markerSteamId(marker)
+        selectedSteamId = steamId
         cameraMode = "first"
         joystick.visibility = View.GONE
         flyButtons.visibility = View.GONE
@@ -1409,7 +1419,7 @@ class PlayerActivity : AppCompatActivity() {
         surface.queueEvent {
             PlayerBridge.nativeSetTick(tick.toDouble())
             PlayerBridge.nativeSetPlaying(false)
-            PlayerBridge.nativeSetCamera("first", marker.steamId)
+            PlayerBridge.nativeSetCamera("first", steamId)
         }
         playing = false
         updatePlayButton()
