@@ -166,6 +166,11 @@ class PlayerActivity : AppCompatActivity() {
         killFeed = findViewById(R.id.playerKillFeed)
         chatView = findViewById(R.id.playerChat)
         title = findViewById(R.id.playerTitle)
+        // Keep the two corner panels from growing into the middle of the
+        // screen and overlapping each other.
+        val overlayCap = (resources.displayMetrics.widthPixels * 0.38f).toInt()
+        killFeed.maxWidth = overlayCap
+        chatView.maxWidth = overlayCap
         subtitle = findViewById(R.id.playerSubtitle)
         banner = findViewById(R.id.playerBanner)
         loading = findViewById(R.id.playerLoading)
@@ -230,6 +235,17 @@ class PlayerActivity : AppCompatActivity() {
             }
             hudInsetBottom = bottom
             updateHudPosition()
+            // Chat and kill feed hug the top edge, inside the cutout/gesture
+            // insets, and never wider than ~38 % of the screen so they cannot
+            // run into each other.
+            (killFeed.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                topMargin = bars.top + dp(8)
+                rightMargin = right + dp(4)
+            }
+            (chatView.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                topMargin = bars.top + dp(8)
+                leftMargin = left + dp(4)
+            }
             view.requestLayout()
             insets
         }
