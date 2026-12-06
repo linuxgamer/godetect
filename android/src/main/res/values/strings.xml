@@ -119,6 +119,9 @@
     <string name="visual_tick">Tick counter</string>
     <string name="visual_time">Time counter</string>
     <string name="visual_tf2hud">Spectated player HUD</string>
+    <string name="visual_esp">Player nameplates</string>
+    <string name="visual_killfeed">Kill feed</string>
+    <string name="visual_chat">Chat</string>
     <string name="visual_glow">Glow outlines</string>
     <string name="crosshair_cross">Cross</string>
     <string name="crosshair_dot">Dot</string>

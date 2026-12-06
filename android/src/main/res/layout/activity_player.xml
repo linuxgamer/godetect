@@ -17,6 +17,28 @@
         android:layout_height="56dp"
         android:layout_gravity="center" />
 
+    <dev.godetect.tf2demo.EspOverlayView
+        android:id="@+id/playerEsp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/playerKillFeed"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="58dp"
+        android:layout_marginEnd="12dp"
+        android:fontFamily="monospace"
+        android:gravity="end"
+        android:lineSpacingExtra="2dp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="12sp" />
+
     <!-- Free-camera flight stick plus height buttons; only in free camera. -->
     <dev.godetect.tf2demo.PlayerJoystick
         android:id="@+id/playerJoystick"
@@ -161,6 +183,23 @@
         android:singleLine="true"
         android:textColor="@color/player_on_panel"
         android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/playerChat"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginBottom="42dp"
+        android:fontFamily="monospace"
+        android:gravity="start"
+        android:lineSpacingExtra="2dp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="12sp" />
 
     <LinearLayout
         android:id="@+id/playerLoading"

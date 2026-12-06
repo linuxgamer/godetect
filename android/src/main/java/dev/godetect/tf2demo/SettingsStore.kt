@@ -81,6 +81,19 @@ object SettingsStore {
     fun setHudTime(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("hud_time", enabled).apply()
 
+    /** In-world nameplates for every player in view. */
+    fun esp(context: Context): Boolean = prefs(context).getBoolean("esp", true)
+    fun setEsp(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("esp", enabled).apply()
+
+    fun killFeed(context: Context): Boolean = prefs(context).getBoolean("kill_feed", true)
+    fun setKillFeed(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("kill_feed", enabled).apply()
+
+    fun chatOverlay(context: Context): Boolean = prefs(context).getBoolean("chat_overlay", true)
+    fun setChatOverlay(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("chat_overlay", enabled).apply()
+
     /** Spectated player name/class/health chip. */
     fun tf2Hud(context: Context): Boolean = prefs(context).getBoolean("tf2_hud", true)
     fun setTf2Hud(context: Context, enabled: Boolean) =

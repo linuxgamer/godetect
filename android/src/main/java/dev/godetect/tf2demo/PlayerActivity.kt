@@ -63,6 +63,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var hud: TextView
     private lateinit var visualsButton: ImageButton
     private lateinit var crosshair: CrosshairView
+    private lateinit var espView: EspOverlayView
+    private lateinit var killFeed: TextView
+    private lateinit var chatView: TextView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
     private lateinit var banner: TextView
@@ -108,6 +111,9 @@ class PlayerActivity : AppCompatActivity() {
     private var currentTick = 0
     private var eyeSlot = -1
     private var hudInsetBottom = 0
+    private var espLabels: List<EspOverlayView.Label> = emptyList()
+    private var killFeedText = ""
+    private var chatText = ""
 
     private var flyForward = 0f
     private var flySide = 0f
@@ -155,6 +161,9 @@ class PlayerActivity : AppCompatActivity() {
         hud = findViewById(R.id.playerHud)
         visualsButton = findViewById(R.id.playerVisuals)
         crosshair = findViewById(R.id.playerCrosshair)
+        espView = findViewById(R.id.playerEsp)
+        killFeed = findViewById(R.id.playerKillFeed)
+        chatView = findViewById(R.id.playerChat)
         title = findViewById(R.id.playerTitle)
         subtitle = findViewById(R.id.playerSubtitle)
         banner = findViewById(R.id.playerBanner)
@@ -416,6 +425,77 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateOverlays() {
+        val show = !chromeVisible && ready
+        espView.setLabels(if (show && SettingsStore.esp(this)) espLabels else emptyList())
+        killFeed.visibility =
+            if (show && SettingsStore.killFeed(this) && killFeedText.isNotEmpty()) View.VISIBLE
+            else View.GONE
+        chatView.visibility =
+            if (show && SettingsStore.chatOverlay(this) && chatText.isNotEmpty()) View.VISIBLE
+            else View.GONE
+    }
+
+    /** Builds the in-world nameplates from the projected player positions. */
+    private fun updateEspLabels() {
+        // Nearest players first, capped so a full server does not turn the
+        // screen into a wall of text.
+        val visible = currentPlayers
+            .filter { it.alive && it.onScreen && it.slot != eyeSlot && it.distance < 3000f }
+            .sortedBy { it.distance }
+            .take(12)
+        espLabels = visible.map { player ->
+            val info = buildString {
+                append(className(player.classId))
+                append(" · ")
+                append(getString(R.string.player_hp, player.health))
+                if (player.charge > 0) append(" · uber ${player.charge}%")
+            }
+            EspOverlayView.Label(
+                x = player.screenX,
+                y = player.screenY,
+                name = player.name.ifBlank { "#${player.slot}" },
+                info = info,
+                weapon = player.weapon.takeIf { it.isNotBlank() },
+                team = player.team,
+                healthFraction =
+                    if (player.maxHealth > 0) player.health.toFloat() / player.maxHealth else 0f,
+            )
+        }
+        updateOverlays()
+    }
+
+    /** Recent kill feed lines and chat messages sent by the player state. */
+    private fun updateFeeds(state: JSONObject) {
+        val kills = state.optJSONArray("kills")
+        killFeedText = buildString {
+            for (i in 0 until (kills?.length() ?: 0)) {
+                val kill = kills?.optJSONObject(i) ?: continue
+                if (isNotEmpty()) append('\n')
+                append(kill.optString("attacker").ifBlank { "?" })
+                val weapon = kill.optString("weapon")
+                if (weapon.isNotBlank()) append("  [").append(weapon).append(']')
+                if (kill.optBoolean("headshot")) append("  HS")
+                if (kill.optBoolean("backstab")) append("  BS")
+                append("  ").append(kill.optString("victim").ifBlank { "?" })
+            }
+        }
+        val chat = state.optJSONArray("chat")
+        chatText = buildString {
+            for (i in 0 until (chat?.length() ?: 0)) {
+                val line = chat?.optJSONObject(i) ?: continue
+                if (isNotEmpty()) append('\n')
+                if (line.optBoolean("team_only")) append("(team) ")
+                append(line.optString("from").ifBlank { "?" })
+                append(": ")
+                append(line.optString("text"))
+            }
+        }
+        killFeed.text = killFeedText
+        chatView.text = chatText
+        updateOverlays()
+    }
+
     /**
      * One bottom bar combining the spectated player (name, class, health), the
      * frame rate, the tick and the playback time. Each part has its own switch
@@ -617,6 +697,33 @@ class PlayerActivity : AppCompatActivity() {
                 SettingsStore.setTf2Hud(this, enabled)
                 updateHud()
             }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_esp),
+                null,
+                SettingsStore.esp(this),
+            ) { enabled ->
+                SettingsStore.setEsp(this, enabled)
+                updateOverlays()
+            }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_killfeed),
+                null,
+                SettingsStore.killFeed(this),
+            ) { enabled ->
+                SettingsStore.setKillFeed(this, enabled)
+                updateOverlays()
+            }
+            addSwitchRow(
+                content,
+                getString(R.string.visual_chat),
+                null,
+                SettingsStore.chatOverlay(this),
+            ) { enabled ->
+                SettingsStore.setChatOverlay(this, enabled)
+                updateOverlays()
+            }
             addCycleRow(
                 content,
                 getString(R.string.visual_glow),
@@ -685,6 +792,7 @@ class PlayerActivity : AppCompatActivity() {
         chromeVisible = visible
         updateHudPosition()
         updateHud()
+        updateOverlays()
         ui.removeCallbacks(hideChrome)
         listOf(top, controls).forEach { bar ->
             bar.animate().cancel()
@@ -820,7 +928,14 @@ class PlayerActivity : AppCompatActivity() {
                         team = player.optInt("team"),
                         classId = player.optInt("class"),
                         health = player.optInt("health"),
+                        maxHealth = player.optInt("max_health"),
                         alive = player.optBoolean("alive"),
+                        charge = player.optInt("charge"),
+                        weapon = player.optString("weapon"),
+                        screenX = player.optDouble("screen_x", 0.0).toFloat(),
+                        screenY = player.optDouble("screen_y", 0.0).toFloat(),
+                        onScreen = player.optBoolean("on_screen"),
+                        distance = player.optDouble("distance", 0.0).toFloat(),
                     )
                 )
             }
@@ -830,6 +945,8 @@ class PlayerActivity : AppCompatActivity() {
         if (eye >= 0) {
             currentPlayers.firstOrNull { it.slot == eye }?.let { selectedSteamId = it.steamId }
         }
+        updateEspLabels()
+        updateFeeds(state)
         updateHud()
 
         val renderError = state.optString("render_error")
@@ -1189,7 +1306,14 @@ class PlayerActivity : AppCompatActivity() {
         val team: Int,
         val classId: Int,
         val health: Int,
+        val maxHealth: Int,
         val alive: Boolean,
+        val charge: Int,
+        val weapon: String,
+        val screenX: Float,
+        val screenY: Float,
+        val onScreen: Boolean,
+        val distance: Float,
     )
 
     private data class DetectionMarker(

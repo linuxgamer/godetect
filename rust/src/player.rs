@@ -25,6 +25,8 @@ thread_local! {
     static PLAYER: RefCell<Option<DemoPlayer>> = const { RefCell::new(None) };
     static GL: RefCell<Option<glow::Context>> = const { RefCell::new(None) };
     static LAST_FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Last drawable size, for projecting players to screen space.
+    static LAST_SIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     /// Free-camera joystick axes plus the speed multiplier: (forward, side, up, speed).
     static FLY: Cell<(f32, f32, f32, f32)> = const { Cell::new((0.0, 0.0, 0.0, 1.0)) };
 }
@@ -49,7 +51,8 @@ fn update_snapshot(player: &mut DemoPlayer) {
     } else if let Some((label, progress)) = player.loading() {
         serde_json::json!({ "status": "loading", "label": label, "progress": progress }).to_string()
     } else if let Some(session) = player.session_mut() {
-        let state: serde_json::Value = serde_json::from_str(&session.mobile_state_json())
+        let (width, height) = LAST_SIZE.with(|size| size.get());
+        let state: serde_json::Value = serde_json::from_str(&session.mobile_state_json(width, height))
             .unwrap_or(serde_json::Value::Null);
         serde_json::json!({ "status": "ready", "state": state }).to_string()
     } else {
@@ -172,6 +175,7 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeRender<'loca
         last.set(Some(now));
         seconds
     });
+    LAST_SIZE.with(|size| size.set((width, height)));
 
     PLAYER.with(|slot| {
         let mut slot = slot.borrow_mut();
@@ -353,6 +357,7 @@ pub extern "system" fn Java_dev_godetect_tf2demo_PlayerBridge_nativeDestroy<'loc
     });
     GL.with(|slot| *slot.borrow_mut() = None);
     LAST_FRAME.with(|last| last.set(None));
+    LAST_SIZE.with(|size| size.set((0, 0)));
     FLY.with(|fly| fly.set((0.0, 0.0, 0.0, 1.0)));
     set_snapshot(String::new());
 }

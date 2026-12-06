@@ -343,7 +343,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..86754c9 100644
+index 9e5d0bc..3f33156 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -405,7 +405,7 @@ index 9e5d0bc..86754c9 100644
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
              sound_was_on: false,
-@@ -5128,6 +5150,249 @@ impl Session {
+@@ -5128,6 +5150,343 @@ impl Session {
              );
          }
      }
@@ -589,13 +589,50 @@ index 9e5d0bc..86754c9 100644
 +    }
 +
 +    /// Plain state for the Kotlin UI. No egui types cross the JNI boundary.
-+    pub fn mobile_state_json(&self) -> String {
++    /// `width`/`height` are the current drawable size, used to project players
++    /// to screen space for the Android nameplates.
++    pub fn mobile_state_json(&self, width: i32, height: i32) -> String {
 +        let frame = self.recording.frame_at(self.tick);
++        let aspect = (width as f32 / height.max(1) as f32).max(0.1);
++        let camera = self.camera();
++        let (view, projection) = self.matrices(&camera, aspect);
++        let view_projection = projection * view;
++        let weapon_name = |model: u16| -> String {
++            if model == 0 {
++                return String::new();
++            }
++            let Some(path) = self.recording.models.get(usize::from(model)) else {
++                return String::new();
++            };
++            let file = path.rsplit('/').next().unwrap_or(path);
++            let mut stem = file.strip_suffix(".mdl").unwrap_or(file);
++            for prefix in ["c_", "w_", "v_"] {
++                if let Some(rest) = stem.strip_prefix(prefix) {
++                    stem = rest;
++                    break;
++                }
++            }
++            stem.replace('_', " ")
++        };
 +        let mut players = Vec::new();
 +        for slot in 0..self.recording.slot_count {
 +            let player = self.recording.player(frame, slot);
 +            if !player.is_on_a_team() {
 +                continue;
++            }
++            // Project the head, which is where a nameplate belongs.
++            let head = Vec3::new(
++                player.position[0],
++                player.position[1],
++                player.position[2] + 72.0,
++            );
++            let clip = view_projection * head.extend(1.0);
++            let (mut screen_x, mut screen_y, mut on_screen) = (0.0f32, 0.0f32, false);
++            if clip.w > 1.0e-4 {
++                let ndc = clip.truncate() / clip.w;
++                screen_x = (ndc.x * 0.5 + 0.5) * width as f32;
++                screen_y = (1.0 - (ndc.y * 0.5 + 0.5)) * height as f32;
++                on_screen = ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0;
 +            }
 +            players.push(serde_json::json!({
 +                "slot": slot,
@@ -607,12 +644,67 @@ index 9e5d0bc..86754c9 100644
 +                "max_health": player.max_health,
 +                "alive": player.is_alive(),
 +                "ping": player.ping,
++                "charge": player.charge,
++                "weapon": weapon_name(player.weapon_model),
++                "screen_x": screen_x,
++                "screen_y": screen_y,
++                "on_screen": on_screen,
++                "distance": camera.eye.distance(head),
 +            }));
 +        }
 +        let eye_slot = match self.camera_mode {
 +            CameraMode::Eyes(slot) => Some(slot),
 +            CameraMode::Free => None,
 +        };
++        // Recent events for the Android kill feed and chat overlay.
++        let seconds = |value: f64| value / f64::from(self.recording.tick_interval.max(1.0e-3));
++        let recent = |tick: u32, window: f64| {
++            let t = f64::from(tick);
++            t <= self.tick + 0.01 && self.tick - t <= seconds(window)
++        };
++        let mut kills: Vec<_> = self
++            .recording
++            .kills
++            .iter()
++            .filter(|kill| recent(kill.tick, 8.0))
++            .collect();
++        let start = kills.len().saturating_sub(5);
++        kills.drain(..start);
++        let kills: Vec<_> = kills
++            .iter()
++            .map(|kill| {
++                serde_json::json!({
++                    "tick": kill.tick,
++                    "attacker": kill.attacker_name,
++                    "victim": kill.victim_name,
++                    "weapon": kill.weapon,
++                    "attacker_team": kill.attacker_team,
++                    "victim_team": kill.victim_team,
++                    "headshot": kill.headshot,
++                    "backstab": kill.backstab,
++                    "feigned": kill.feigned,
++                })
++            })
++            .collect();
++        let mut chat: Vec<_> = self
++            .recording
++            .chat
++            .iter()
++            .filter(|line| recent(line.tick, 12.0))
++            .collect();
++        let start = chat.len().saturating_sub(5);
++        chat.drain(..start);
++        let chat: Vec<_> = chat
++            .iter()
++            .map(|line| {
++                serde_json::json!({
++                    "tick": line.tick,
++                    "from": line.from,
++                    "text": line.text,
++                    "team_only": line.team_only,
++                })
++            })
++            .collect();
 +        let render_error = self.render_error.lock().ok().and_then(|error| error.clone());
 +        // False while the map's GPU resources are still being uploaded; the
 +        // Kotlin player keeps its loading panel up until the first frame.
@@ -629,6 +721,8 @@ index 9e5d0bc..86754c9 100644
 +            "third_person": self.third_person,
 +            "eye_slot": eye_slot,
 +            "players": players,
++            "kills": kills,
++            "chat": chat,
 +            "render_error": render_error,
 +            "renderer_ready": renderer_ready,
 +        })
@@ -655,7 +749,7 @@ index 9e5d0bc..86754c9 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5490,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5584,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }
