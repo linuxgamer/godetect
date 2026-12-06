@@ -416,7 +416,7 @@ index 741dfda..96b0c74 100644
  use super::view::{DemoPlayer, OpenRequest, PlayerRequest};
  
 diff --git a/src/player/view.rs b/src/player/view.rs
-index 9e5d0bc..f04b721 100644
+index 9e5d0bc..acee029 100644
 --- a/src/player/view.rs
 +++ b/src/player/view.rs
 @@ -6,7 +6,8 @@ use std::path::PathBuf;
@@ -495,7 +495,7 @@ index 9e5d0bc..f04b721 100644
              audio: super::audio::Audio::start(),
              sound_bank: SoundBank { files: sound_files, clips: HashMap::new() },
              sound_tick: tick,
-@@ -5128,6 +5155,387 @@ impl Session {
+@@ -5128,6 +5155,390 @@ impl Session {
              );
          }
      }
@@ -659,6 +659,9 @@ index 9e5d0bc..f04b721 100644
 +        seconds: f32,
 +    ) -> Result<(), String> {
 +        self.mobile_advance(seconds);
++        // The desktop UI calls this from its egui update; Android has no egui
++        // frame, so the mixer would never get any sounds queued.
++        self.play_sounds();
 +        if width <= 0 || height <= 0 {
 +            return Ok(());
 +        }
@@ -883,7 +886,7 @@ index 9e5d0bc..f04b721 100644
  }
  
  /// Adds a line as two triangles, widened sideways to the viewer so it never looks edge-on.
-@@ -5225,6 +5633,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
+@@ -5225,6 +5636,7 @@ fn push_ring(floats: &mut Vec<f32>, center: Vec3, heading: Vec3, radius: f32, co
              }
          }
      }

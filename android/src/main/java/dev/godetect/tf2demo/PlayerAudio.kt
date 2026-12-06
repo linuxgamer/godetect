@@ -3,6 +3,7 @@ package dev.godetect.tf2demo
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.util.Log
 
 /**
  * Pulls the player's mixed stereo output from Rust and feeds an AudioTrack.
